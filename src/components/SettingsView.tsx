@@ -1,3 +1,4 @@
+import { PushSettings } from './PushSettings'
 import { DEFAULT_GOAL_WEEK_HOURS } from '../roadmap'
 import { useEffect, useState, type ReactNode } from 'react'
 import { GOAL_MARKERS, goalMarkerOf } from '../types'
@@ -335,6 +336,9 @@ function ScheduleTab() {
             }}
           />
         </Row>
+      </Card>
+      <Card title="Push notifications">
+        <PushSettings />
       </Card>
       <Card title="Reminders">
         <Row label="Notifications" hint="Timed to-dos and meetings at their time, plus goal time and the check-in. While the app is open.">

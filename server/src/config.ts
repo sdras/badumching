@@ -4,6 +4,8 @@ export interface Config {
   publishableKey: string
   /** This server's address as clients reach it, without a trailing slash. */
   publicUrl: string
+  /** Set when push notifications are configured. */
+  push?: { secretKey: string; publicKey: string; privateKey: string }
 }
 
 /** Null until every setting is present: the server still starts, and says it is not set up. */
@@ -12,5 +14,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config | null 
   // TZ decides what "today" and "this week" mean, so it is required, never assumed.
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !PUBLIC_URL || !TZ) return null
   const trim = (url: string) => url.replace(/\/+$/, '')
-  return { supabaseUrl: trim(SUPABASE_URL), publishableKey: SUPABASE_PUBLISHABLE_KEY, publicUrl: trim(PUBLIC_URL) }
+  const { SUPABASE_SECRET_KEY: secretKey, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey } = env
+  return {
+    supabaseUrl: trim(SUPABASE_URL),
+    publishableKey: SUPABASE_PUBLISHABLE_KEY,
+    publicUrl: trim(PUBLIC_URL),
+    ...(secretKey && publicKey && privateKey ? { push: { secretKey, publicKey, privateKey } } : {}),
+  }
 }

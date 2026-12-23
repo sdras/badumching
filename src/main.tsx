@@ -7,6 +7,7 @@ import { migrate, rolloverIfNeeded } from './week'
 import { defaultData, useStore } from './store'
 import { pathToView, startRouting, viewToPath } from './route'
 import { startSync } from './sync'
+import { isPushWorker } from './push'
 import { CONSENT_PATH, consentUrl, pendingConsent } from './consent'
 import { ConsentPage } from './components/ConsentPage'
 import { supabase } from './supabase'
@@ -54,7 +55,9 @@ class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
 async function retirePWA() {
   try {
     if ('serviceWorker' in navigator) {
-      for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister()
+      for (const registration of await navigator.serviceWorker.getRegistrations()) {
+        if (!isPushWorker(registration.scope)) await registration.unregister()
+      }
     }
     if ('caches' in window) {
       for (const key of await caches.keys()) await caches.delete(key)

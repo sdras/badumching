@@ -250,6 +250,8 @@ export const GOAL_MARKERS: { id: GoalMarker; label: string }[] = [
 export const goalMarkerOf = (value: string | undefined): GoalMarker =>
   GOAL_MARKERS.some((m) => m.id === value) ? (value as GoalMarker) : 'tag'
 
+export type PushKind = 'items' | 'goals' | 'wins' | 'checkin'
+
 export interface Settings {
   /** A preset id from ACCENTS, or a custom #rrggbb from the color picker. */
   accent: string
@@ -286,6 +288,8 @@ export interface Settings {
   goalRank?: string[]
   /** Notifications for timed items, goal time and check-in while the app is open. */
   reminders?: boolean
+  /** Kinds of push notification switched off (false); absent → on. */
+  push?: Partial<Record<PushKind, boolean>>
   /** Working hours on weekdays, HH:MM; no goal nudges inside them. */
   /** Legacy: work hours, no longer read. */
   workHours?: { start: string; end: string }

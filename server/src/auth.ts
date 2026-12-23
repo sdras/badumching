@@ -17,3 +17,11 @@ export async function signedIn(header: string | undefined, read: ReadClaims, sup
   if (!claims || claims.iss !== `${supabaseUrl}/auth/v1` || typeof claims.client_id !== 'string') return null
   return typeof claims.sub === 'string' && claims.sub ? { userId: claims.sub, token } : null
 }
+
+/** The person signed in to the web app (or through an app), for this project; null otherwise. */
+export async function sessionUser(header: string | undefined, read: ReadClaims, supabaseUrl: string): Promise<string | null> {
+  const token = /^Bearer (\S+)$/i.exec(header ?? '')?.[1]
+  if (!token) return null
+  const claims = await read(token).catch(() => null)
+  return claims && claims.iss === `${supabaseUrl}/auth/v1` && typeof claims.sub === 'string' && claims.sub ? claims.sub : null
+}

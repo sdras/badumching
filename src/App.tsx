@@ -29,6 +29,8 @@ import { pendingReview, toISODate } from './week'
 import { isReviewSnoozed } from './review'
 import { ACCENTS, isHexColor } from './components/Sidebar'
 import { dueReminders } from './reminders'
+import { thisDevice } from './push'
+import { NudgeSheet } from './components/NudgeSheet'
 
 /** The orange of the app icon; the tab icon uses it too. The in-app mark keeps following the accent. */
 const BRAND = '#f97316'
@@ -76,6 +78,8 @@ export default function App() {
     const SENT = 'badumching:reminders-sent'
     const tick = () => {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      // The server pushes to this device, so a second copy from the open tab would only repeat it.
+      if (thisDevice()) return
       const sent = new Set<string>(JSON.parse(localStorage.getItem(SENT) ?? '[]') as string[])
       for (const r of dueReminders(useStore.getState().data, new Date())) {
         if (sent.has(r.key)) continue
@@ -254,6 +258,7 @@ export default function App() {
       <ReviewView />
       <Toast />
       <HandoffSheet />
+      <NudgeSheet />
       <WeekCelebration />
       <PhaseCelebration />
       <CommandPalette />

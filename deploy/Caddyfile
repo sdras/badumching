@@ -6,7 +6,7 @@
 # SITE_ADDRESS is your domain (Caddy gets HTTPS for it automatically), or a port such as :8080 behind a tunnel or proxy.
 {$SITE_ADDRESS::8080} {
 	# The MCP server shares this address: its endpoint and the sign-in metadata go to its container.
-	@mcp path /mcp /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/*
+	@mcp path /mcp /push/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/*
 	handle @mcp {
 		reverse_proxy {$MCP_UPSTREAM:badumching-mcp:3000}
 	}

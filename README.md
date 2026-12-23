@@ -74,6 +74,18 @@ The server holds no secret key: it reads and writes with each caller's own sign-
 planner to its owner. Calendar meetings are as fresh as
 your last visit to the web app.
 
+## Push notifications
+
+The MCP server also sends goal nudges, timed items, wins and the check-in to your devices, with the app closed.
+
+1. Run `supabase/push.sql` in Supabase's SQL editor.
+2. Make a key pair with `npx web-push generate-vapid-keys`.
+3. Set `SUPABASE_SECRET_KEY`, `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` for the server (`server/.env` locally, the
+   Selfhostly app in production) and redeploy.
+4. On each device, open Settings and choose **Notify this device**. On iPhone, add the app to the Home Screen first.
+
+The secret key bypasses row security. Only the sender uses it, because nobody is signed in when a reminder is due.
+
 ---
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
