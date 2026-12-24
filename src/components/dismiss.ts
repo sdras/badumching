@@ -10,6 +10,8 @@ import { useEffect, useRef, type RefObject } from 'react'
  */
 export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, onClose: () => void) {
   const trigger = useRef<HTMLElement | null>(null)
+  /** The menu is being worked from the keyboard, so focus is ours to look after. A pointer's is not. */
+  const keyed = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -30,6 +32,7 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, on
       const at = list.indexOf(active as HTMLElement)
       const go = (i: number) => {
         e.preventDefault()
+        keyed.current = true
         list[(i + list.length) % list.length].focus()
       }
       if (e.key === 'ArrowDown') go(at + 1)
@@ -51,13 +54,16 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, on
     const opener = document.activeElement
     trigger.current = opener instanceof HTMLElement && ref.current?.contains(opener) ? opener : null
     // Opened from the keyboard: step into the menu. A pointer open leaves focus on the button.
-    if (trigger.current?.matches(':focus-visible')) {
+    keyed.current = !!trigger.current?.matches(':focus-visible')
+    if (keyed.current) {
       ref.current?.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]:not(:disabled)')?.focus()
     }
     return () => {
       // The item that had focus went away with the menu, and nothing else took focus: back to the button.
+      // Only for a menu worked from the keyboard: after a click the button would sit focused, and a
+      // control that shows on hover or focus (the cover's ⋯) would stay up with the pointer long gone.
       const lost = !document.activeElement || document.activeElement === document.body
-      if (lost && trigger.current?.isConnected) trigger.current.focus()
+      if (keyed.current && lost &&trigger.current?.isConnected) trigger.current.focus()
     }
   }, [ref, open])
 }
