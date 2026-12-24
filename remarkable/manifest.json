@@ -1,0 +1,8 @@
+{
+  "id": "badumching",
+  "name": "badumching",
+  "entry": "/ui/Main.qml",
+  "loadsBackend": true,
+  "canHaveMultipleFrontends": false,
+  "supportsScaling": false
+}

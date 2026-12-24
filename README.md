@@ -13,6 +13,10 @@ Out of the box everything lives in this browser's localStorage. To keep the plan
 
 Uploaded cover images show immediately on the device that picked them and are uploaded to the `covers` bucket on the next sync, so other devices get a link rather than the image data. Whatever was on the device that signs in first becomes the synced copy. After that the newest save wins, every edit uploads about a second after you stop typing, and other open devices pick it up live. API keys you paste into settings (Anthropic, Unsplash) never leave the device.
 
+## On a reMarkable (optional)
+
+`remarkable/` is a companion app that puts the week on a reMarkable Paper Pro, kept in step by the same sync. It is separate from the web app; see `remarkable/README.md`.
+
 ---
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

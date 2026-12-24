@@ -1,0 +1,174 @@
+/**
+ * The tablet's half of badumching. AppLoad starts it with a socket path and it serves the QML screens.
+ *
+ *   entry <socket>          what AppLoad runs
+ *   entry --check           say whether this tablet can run and reach the planner
+ *   entry --send-code       email a sign-in code
+ *   entry --sign-in <text>  sign in with the code, the emailed link, or a browser's handoff code
+ */
+import { randomUUID } from 'node:crypto'
+import { DAY_KEYS, type DayKey } from '../../src/types'
+import { AppLoadSocket, FRONTEND_CONNECTED } from './appload'
+import { ServerClock, authProblem, connect, onRemoteSave, plannerRow, signInWith, storedUser } from './cloud'
+import { giveUpTurn, loadConfig, plannerDisk, sessionStore, takeTurn } from './files'
+import { addTodo, moveToDay, setDone, weekView } from './planner'
+import { TabletSync } from './sync'
+
+const FROM_SCREEN = 1
+const TO_SCREEN = 101
+const CHECK_EVERY = 30_000
+/** How long closing the app waits for the last changes to go up. They are on disk either way. */
+const FLUSH_LIMIT = 8_000
+
+const config = loadConfig()
+// Days and weeks are the planner owner's, whatever zone the tablet itself is set to.
+if (config) process.env.TZ = config.timeZone
+
+const clock = new ServerClock()
+const client = config ? connect(config.url, config.key, sessionStore, clock) : null
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+async function sendCode() {
+  const { error } = await client!.auth.signInWithOtp({ email: config!.email, options: { shouldCreateUser: false } })
+  if (error) throw authProblem(error)
+}
+
+async function serve(path: string) {
+  // Connect first: AppLoad is waiting, and the last run may still be finishing.
+  const socket = new AppLoadSocket(path)
+  let sync: TabletSync | null = null
+  let userId: string | null = null
+  let live: ReturnType<typeof onRemoteSave> | null = null
+  let ready = false
+  let note = ''
+  let codeSent = false
+
+  const draw = () => {
+    if (!ready) return
+    const view = sync?.local ? weekView(sync.local, new Date(clock.now())) : null
+    const screen = !config ? 'setup' : !userId ? 'sign-in' : 'week'
+    const status = !sync ? '' : sync.pending ? (sync.state === 'error' ? 'Saved here, not sent yet' : 'Sending…') : sync.state === 'error' ? 'Offline' : sync.state === 'syncing' ? 'Checking…' : 'Up to date'
+    socket.send(TO_SCREEN, JSON.stringify({ screen, email: config?.email ?? '', codeSent, note: note || sync?.error || '', status, week: view }))
+  }
+
+  const setUser = (id: string | null) => {
+    if (id === userId) return
+    sync?.stop()
+    if (live) void client!.removeChannel(live)
+    live = null
+    userId = id
+    sync = id ? new TabletSync(plannerRow(client!, id), plannerDisk(id), clock, draw) : null
+    if (id) {
+      note = ''
+      live = onRemoteSave(client!, id, () => void sync?.check())
+      void sync!.check()
+    }
+    draw()
+  }
+
+  const handle = async (m: { op?: string; id?: string; day?: string; text?: string; done?: boolean }) => {
+    const day = DAY_KEYS.includes(m.day as DayKey) ? (m.day as DayKey) : null
+    if (m.op === 'toggle' && m.id) sync?.edit((d) => setDone(d, m.id!, !!m.done))
+    else if (m.op === 'move' && m.id && day) sync?.edit((d) => moveToDay(d, m.id!, day))
+    else if (m.op === 'add' && day && m.text) sync?.edit((d) => addTodo(d, day, m.text!, randomUUID()))
+    else if (m.op === 'sync') void sync?.check()
+    else if (client && (m.op === 'send-code' || m.op === 'sign-in')) {
+      note = m.op === 'sign-in' ? 'Signing in…' : 'Sending…'
+      draw()
+      if (m.op === 'send-code') {
+        await sendCode()
+        codeSent = true
+      } else await signInWith(client, config!.email, m.text ?? '')
+      note = ''
+      draw()
+    }
+  }
+
+  let closing = false
+  const close = async () => {
+    if (closing) return
+    closing = true
+    await Promise.race([sync?.flush(), new Promise((r) => setTimeout(r, FLUSH_LIMIT))])
+    giveUpTurn()
+    process.exit(0)
+  }
+  process.on('SIGTERM', () => void close())
+
+  socket.listen(
+    (type, body) => {
+      if (type === FRONTEND_CONNECTED) return draw()
+      if (type !== FROM_SCREEN) return
+      void (async () => handle(JSON.parse(body)))().catch((e: unknown) => {
+        note = message(e)
+        draw()
+      })
+    },
+    () => void close(),
+  )
+
+  await takeTurn()
+  if (client) {
+    // Straight to the week on disk: offline, supabase-js can take half a minute to say who is signed in.
+    setUser(storedUser(sessionStore))
+    // Deferred a tick, as supabase-js asks, so the callback never blocks the auth client.
+    client.auth.onAuthStateChange((_event, session) => setTimeout(() => setUser(session?.user.id ?? storedUser(sessionStore)), 0))
+  }
+  ready = true
+  draw()
+
+  // Every 30 seconds, and at once after the tablet wakes: a sleeping tablet runs no timers, so a late tick means it slept.
+  let last = Date.now()
+  let checked = last
+  setInterval(() => {
+    const now = Date.now()
+    if (now - last > 10_000 || now - checked >= CHECK_EVERY) {
+      checked = now
+      void sync?.check()
+    }
+    last = now
+  }, 2_000)
+}
+
+/** Things to know before trusting a tablet with this; each line is one answer. */
+async function check(): Promise<boolean> {
+  console.log(`runtime    ok (${process.arch})`)
+  if (!config || !client) {
+    console.log('config     missing: run remarkable/deploy.sh from your computer')
+    return false
+  }
+  console.log(`time zone  ${config.timeZone}, now ${new Date().toString()}`)
+  const { data, error } = await client.auth.getSession()
+  const user = data.session?.user
+  if (!user) {
+    console.log(`signed in  no${error ? ` (${error.message})` : ''}`)
+    return false
+  }
+  console.log(`signed in  ${user.email}`)
+  const at = await plannerRow(client, user.id).fetchStamp()
+  console.log(at === undefined ? 'planner    none on this account yet' : `planner    last saved ${at === null ? 'at an unknown time' : new Date(at).toString()}`)
+  console.log(`clock      ${clock.trusted() ? 'agrees with the server' : 'differs from the server: weeks will not roll over here until it is set'}`)
+  return at !== undefined
+}
+
+const [arg, value] = process.argv.slice(2)
+if (arg?.startsWith('--')) {
+  try {
+    if (arg === '--check') process.exit((await check()) ? 0 : 1)
+    if (!config || !client) throw new Error('No config yet: run remarkable/deploy.sh from your computer.')
+    if (arg === '--send-code') {
+      await sendCode()
+      console.log(`Sent to ${config.email}.`)
+    } else if (arg === '--sign-in' && value) {
+      await signInWith(client, config.email, value)
+      console.log('Signed in.')
+    } else throw new Error(`Unknown option ${arg}`)
+    process.exit(0)
+  } catch (e) {
+    console.error(message(e))
+    process.exit(1)
+  }
+} else if (arg) await serve(arg)
+else {
+  console.error('Started by AppLoad. From a terminal, try --check.')
+  process.exit(1)
+}

@@ -1,0 +1,16 @@
+<RCC>
+    <qresource>
+        <file>ui/Main.qml</file>
+        <file>ui/WeekScreen.qml</file>
+        <file>ui/DayCard.qml</file>
+        <file>ui/DayScreen.qml</file>
+        <file>ui/SignInScreen.qml</file>
+        <file>ui/PlannerItem.qml</file>
+        <file>ui/Tap.qml</file>
+        <file>ui/Keyboard.qml</file>
+        <file>fonts/LibreCaslonDisplay-Regular.ttf</file>
+        <file>fonts/HankenGrotesk-Regular.ttf</file>
+        <file>fonts/HankenGrotesk-SemiBold.ttf</file>
+        <file>fonts/Gabarito-SemiBold.ttf</file>
+    </qresource>
+</RCC>
