@@ -11,17 +11,21 @@ import { dayDate, formatWeekTitle, isWeekend, toISODate, weekStart } from '../..
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 /** Block text is inline HTML; this is what a person reads. (src/text.ts needs a DOM, which there isn't here.) */
-export function plainText(html: string): string {
+export function multilineText(html: string): string {
   return html
-    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
       if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? whole
       const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1))
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
     })
-    .replace(/\s+/g, ' ')
+    .replace(/\r\n?/g, '\n')
     .trim()
+}
+
+export function plainText(html: string): string {
+  return multilineText(html).replace(/\s+/g, ' ')
 }
 
 /** Typed text as block HTML. */
@@ -98,6 +102,7 @@ export interface WeekView {
   title: string
   intention: string
   accent: string
+  socialId: string
   days: DayView[]
 }
 
@@ -110,6 +115,8 @@ const ACCENTS: Record<string, string> = {
   rose: '#e93d82',
   graphite: '#5c5c66',
 }
+
+export const accentOf = (accent: string): string => /^#[0-9a-f]{6}$/i.test(accent) ? accent : (ACCENTS[accent] ?? '#5b5bd6')
 
 /** An imported meeting carries its time as a leading bold run (see BlockItem). */
 const MEETING_TIME = /^<b>[^<]*<\/b>\s*/
@@ -158,7 +165,8 @@ export function weekView(d: AppData, now: Date): WeekView {
   return {
     title: `Week of ${formatWeekTitle(start)}`,
     intention: plainText(d.week.intention ?? ''),
-    accent: /^#[0-9a-f]{6}$/i.test(d.settings.accent) ? d.settings.accent : (ACCENTS[d.settings.accent] ?? '#5b5bd6'),
+    accent: accentOf(d.settings.accent),
+    socialId: d.lists.find((l) => l.kind === 'social')?.id ?? '',
     days: [
       ...WEEKDAYS.map((w) => {
         const date = dayDate(start, w.offset)

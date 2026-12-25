@@ -79,6 +79,21 @@ export const TAG_COLORS = [
   '#3b82f6',
 ]
 
+/**
+ * What a goal can be coloured: the tag colours first, in their order (goals store an index, and
+ * one that never chose a colour gets one of those eight from its id), then the newer ones.
+ */
+export const GOAL_COLORS = [
+  ...TAG_COLORS,
+  '#f76b15', // orange
+  '#ca9a04', // gold
+  '#65a30d', // lime
+  '#0891b2', // cyan
+  '#ab4aba', // plum
+  '#a0714f', // brown
+  '#64748b', // slate
+]
+
 /** Task bar gradients (start → end); a task stores its index so its colors never change under it. */
 export const TASK_HUES: [string, string][] = [
   ['#5b5bd6', '#8b5cf6'],

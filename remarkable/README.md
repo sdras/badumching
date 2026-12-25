@@ -1,6 +1,6 @@
 # badumching on the reMarkable Paper Pro
 
-The week on e-ink: read it, tick things off, move them to another day, add a to-do. It is one more signed-in device on the same Supabase sync, so changes go both ways. Pages (boards, Gantt, journals) aren't shown, and pass through untouched.
+The week and your Social calendar on e-ink. Read the week, tick things off, move them to another day and add a to-do. Changes sync both ways through the same Supabase account. Other page types pass through untouched.
 
 This is a separate app that reads the same planner. Nothing in `src/` knows about it and none of it is in the web build.
 
@@ -29,18 +29,30 @@ ssh root@10.11.99.1 "/home/root/xovi/exthome/appload/badumching/backend/entry --
 
 If something is off, `entry --check` in the same place says whether the tablet can run the app, is signed in, can reach the planner, and has the right time.
 
+## Social calendar
+
+If you have a Social page in the web app, tap **Social calendar** at the top of the week. **Next page** cycles through multiple Social pages. Tap **← Week** to return.
+
+- The grid opens on this week and the next two. The arrows shift it one week at a time. **Today** brings you back. A circle marks today and an outline marks the selected date.
+- Tap a date for its posts. The bottom line shows that week's scheduled and posted counts against each platform's target. Tap **…** for more platforms.
+- Tap the ruled space below the list or **+ Post** to write. **Return** starts a new line. **Hide keyboard** gives you more room to read or type with a Type Folio. Use the page arrows for longer drafts.
+- Choose a status and platforms, then tap **Add**. A past date defaults to Posted. Tap a post or **Edit** to keep writing. Plain text supports up to 10,000 characters. For longer or formatted posts, use **Status** to change the stage or platforms and edit the text and notes in the web app.
+- **Ideas** and **Drafts** include posts already on a date. Use **Pick date** or **Move**, then tap the destination in the grid. The post keeps its stage and notes. **Take off calendar** returns an idea to Ideas and other posts to Drafts.
+- **To confirm** shows past drafts and scheduled posts. Tap a post and choose **Posted** if it went out, or **Move** to reschedule it.
+
 ## How it works
 
 ```
 ui/*.qml            the screens, run by AppLoad inside the tablet's own interface
    ↕ AppLoad socket (backend/appload.ts)
 backend/main.ts     a Bun binary: answers taps, sends back what to draw
-backend/planner.ts  edits to the document, and the week as the screen needs it
+backend/planner.ts  week display and edits
+backend/social.ts   calendar display and post edits
 backend/sync.ts     push, pull, merge, retry
    ↕ supabase-js (backend/cloud.ts)
 ```
 
-It shares `merge.ts`, `week.ts`, `order.ts` and `types.ts` with the web app by importing them. `backend/sync.ts` follows the same contract as `src/sync.ts`, and `backend/sync.test.ts` runs the two against each other, so a change to one that breaks the other fails `npm test`.
+It shares `merge.ts`, `week.ts`, `social.ts`, `order.ts` and `types.ts` with the web app by importing them. `backend/sync.ts` follows the same contract as `src/sync.ts`, and `backend/sync.test.ts` runs the two against each other, so a change to one that breaks the other fails `npm test`.
 
 **After changing the document's shape or the merge, deploy the tablet again**: it carries the version it was built with.
 

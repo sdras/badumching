@@ -18,6 +18,7 @@ Rectangle {
     // The day opened full screen, by key; empty shows the week.
     property string openDay: ""
     readonly property var week: latest && latest.week ? latest.week : null
+    readonly property var social: latest && latest.social ? latest.social : null
     readonly property var day: {
         if (!week || !openDay)
             return null;
@@ -32,7 +33,7 @@ Rectangle {
     readonly property real u: width / 1620
     readonly property color ink: "black"
     readonly property color muted: "#555555"
-    readonly property color accent: week ? week.accent : "#5b5bd6"
+    readonly property color accent: week ? week.accent : social ? social.accent : "#5b5bd6"
     readonly property string sans: hanken.name
     readonly property string display: gabarito.name
     readonly property string serif: caslon.name
@@ -63,9 +64,15 @@ Rectangle {
         visible: root.day !== null
     }
 
+    Loader {
+        anchors.fill: parent
+        active: root.social !== null
+        sourceComponent: SocialScreen { app: root }
+    }
+
     SignInScreen {
         anchors.fill: parent
         app: root
-        visible: root.week === null
+        visible: root.week === null && root.social === null
     }
 }

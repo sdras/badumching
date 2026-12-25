@@ -27,6 +27,9 @@ Item {
     Text {
         id: text
         anchors.centerIn: parent
+        width: Math.max(0, tap.width - 32 * tap.app.u)
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideMiddle
         text: tap.label
         textFormat: Text.PlainText
         color: tap.strong ? "white" : tap.app.ink

@@ -16,6 +16,14 @@ Item {
     }
     Tap {
         app: screen.app
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: leave.y
+        visible: !!screen.app.week && !!screen.app.week.socialId
+        label: "Social calendar →"
+        onTapped: screen.app.send("social", { calendar: { listId: screen.app.week.socialId } })
+    }
+    Tap {
+        app: screen.app
         anchors.right: parent.right
         anchors.rightMargin: screen.pad - 28 * app.u
         y: leave.y

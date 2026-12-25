@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppData, Block, DayKey } from '../../src/types'
 import { onRemoteSave, plannerRow } from './cloud'
 import { addTodo, moveToDay, setDone } from './planner'
+import { editPost, socialView } from './social'
 import { TabletSync, type Clock, type Saved } from './sync'
 
 const UID = 'u1'
@@ -155,6 +156,31 @@ describe('a tablet beside the web app', () => {
     expect(ids(sync.local, 'fri')).toEqual(['b'])
     expect(H.cloud.writes).toBe(writes + 2)
     expect(w.status()).toMatchObject({ status: 'synced', pending: false })
+  })
+
+  it('shares the social calendar with the web store, keeping a post and its notes together', async () => {
+    const w = await web()
+    const listId = 'social'
+    const date = '2026-12-26'
+    const idea: Block = { id: 'idea', type: 'bullet', text: 'Launch', children: [todo('note')] }
+    w.edit((d) => ({ ...d, lists: [...d.lists, { id: listId, name: 'Posts', kind: 'social', items: [idea] }] }))
+    await settle()
+    const { sync } = tablet()
+    await settle()
+    sync.edit((d) => editPost(d, { listId, date: '', id: idea.id, to: date }, ''))
+    await settle()
+    expect(w.doc().lists.find((l) => l.id === listId)?.schedule?.[date][0]).toMatchObject({ ...idea, fields: { status: 'idea' } })
+    w.store().updateBlock({ kind: 'schedule', listId, date }, idea.id, { fields: { status: 'scheduled' } })
+    await settle()
+    expect(socialView(sync.local!, new Date(), { listId, date })?.rows[0]).toMatchObject({ id: idea.id, state: 'scheduled' })
+    sync.edit((d) => editPost(d, { listId, date, id: idea.id, text: 'Launch day\n\nQ&A at noon' }, ''))
+    await settle()
+    expect(w.doc().lists.find((l) => l.id === listId)?.schedule?.[date][0]).toMatchObject({
+      text: 'Launch day<br><br>Q&amp;A at noon', children: idea.children, fields: { status: 'scheduled' },
+    })
+    w.store().updateBlock({ kind: 'schedule', listId, date }, idea.id, { text: 'New time<br>See you at two.' })
+    await settle()
+    expect(socialView(sync.local!, new Date(), { listId, date })?.rows[0].text).toBe('New time\nSee you at two.')
   })
 
   it('merges what both did while the tablet was offline', async () => {

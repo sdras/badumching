@@ -2,6 +2,10 @@
     <qresource>
         <file>ui/Main.qml</file>
         <file>ui/WeekScreen.qml</file>
+        <file>ui/SocialScreen.qml</file>
+        <file>ui/SocialDay.qml</file>
+        <file>ui/PostMark.qml</file>
+        <file>ui/PostSheet.qml</file>
         <file>ui/DayCard.qml</file>
         <file>ui/DayScreen.qml</file>
         <file>ui/SignInScreen.qml</file>

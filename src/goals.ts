@@ -1,6 +1,6 @@
 import type { AppData, Block, DayKey, List, Week } from './types'
 import { DAY_KEYS } from './types'
-import { TAG_COLORS, type Loc } from './store'
+import { GOAL_COLORS, TAG_COLORS, type Loc } from './store'
 import { plainText } from './text'
 import { blockMinutes, formatMinutes } from './capacity'
 import { formatWeekShort } from './week'
@@ -56,14 +56,14 @@ export const isGoalsList = (data: AppData, listId?: string): boolean => {
   return !!list && isGoalsPage(data, list)
 }
 
-/** A stable palette index for a goal that never chose a colour. */
+/** A stable palette index for a goal that never chose a colour: one of the first eight, as before the palette grew. */
 function hueIndex(id: string): number {
   let h = 0
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
   return h % TAG_COLORS.length
 }
 
-export const goalHue = (b: Block): string => TAG_COLORS[(b.hue ?? hueIndex(b.id)) % TAG_COLORS.length]
+export const goalHue = (b: Block): string => GOAL_COLORS[(b.hue ?? hueIndex(b.id)) % GOAL_COLORS.length]
 
 function collect(blocks: Block[], page: List, out: Goal[]) {
   for (const b of blocks) {

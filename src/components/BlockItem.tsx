@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { WEEKDAYS, goalMarkerOf, type Align, type Block, type BlockType, type RoutineDay } from '../types'
-import { newBlock, sameLoc, TAG_COLORS, useStore, type Loc } from '../store'
+import { GOAL_COLORS, newBlock, sameLoc, useStore, type Loc } from '../store'
 import { goalHue, goals as goalsOf, goalStats, isGoalsList, readout, type Goal } from '../goals'
 import { asOneBlock } from '../paste'
 
@@ -482,6 +482,42 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
   // Only a day's own top-level to-dos can repeat; events and Notes items can't.
   const canRepeat =
     !readOnly && loc.kind === 'day' && loc.day !== 'notes' && block.type === 'todo' && !parentId && !block.eventId
+
+  // A goal's dot opens its colours.
+  const [colourMenu, setColourMenu] = useState(false)
+  useEffect(() => {
+    if (!colourMenu) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.goal-colour-menu, .goal-dot')) setColourMenu(false)
+    }
+    const key = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setColourMenu(false)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', key)
+    }
+  }, [colourMenu])
+
+  /** The colours a goal can take, as swatches; picking one closes whichever menu showed them. */
+  const goalColours = () => (
+    <div className="menu-row goal-colours">
+      {GOAL_COLORS.map((c, i) => (
+        <button
+          key={c}
+          className={goalHue(block) === c ? 'sel' : ''}
+          style={{ background: c }}
+          aria-label={`Colour ${i + 1}`}
+          aria-pressed={goalHue(block) === c}
+          onClick={() => {
+            updateBlock(loc!, block.id, { hue: i }, parentId)
+            setTypeMenu(false)
+            setColourMenu(false)
+          }}
+        />
+      ))}
+    </div>
+  )
 
   useEffect(() => {
     if (!typeMenu) return
@@ -1027,7 +1063,28 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
                 <path d="M4.2 2.2 9.3 6l-5.1 3.8z" />
               </svg>
             </button>
-            <span className="goal-dot" style={{ '--goal': goalHue(block) } as CSSProperties} aria-hidden="true" />
+            {readOnly ? (
+              <span className="goal-dot" style={{ '--goal': goalHue(block) } as CSSProperties} aria-hidden="true" />
+            ) : (
+              <button
+                className="goal-dot"
+                style={{ '--goal': goalHue(block) } as CSSProperties}
+                title="Change colour"
+                aria-label="Change this goal's colour"
+                aria-haspopup="true"
+                aria-expanded={colourMenu}
+                onClick={() => {
+                  setTypeMenu(false)
+                  setColourMenu((o) => !o)
+                }}
+              />
+            )}
+            {colourMenu && (
+              <div className="slash-menu goal-colour-menu" onMouseDown={(e) => e.stopPropagation()}>
+                <div className="menu-label">Colour</div>
+                {goalColours()}
+              </div>
+            )}
           </>
         )}
         {block.type === 'todo' && (
@@ -1264,20 +1321,7 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
             {block.type === 'goal' && (
               <>
                 <div className="menu-label">Colour</div>
-                <div className="menu-row goal-colours">
-                  {TAG_COLORS.map((c, i) => (
-                    <button
-                      key={c}
-                      className={goalHue(block) === c ? 'sel' : ''}
-                      style={{ background: c }}
-                      aria-label={`Colour ${i + 1}`}
-                      onClick={() => {
-                        updateBlock(loc!, block.id, { hue: i }, parentId)
-                        setTypeMenu(false)
-                      }}
-                    />
-                  ))}
-                </div>
+                {goalColours()}
               </>
             )}
           </div>

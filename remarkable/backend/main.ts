@@ -12,6 +12,7 @@ import { AppLoadSocket, FRONTEND_CONNECTED } from './appload'
 import { ServerClock, authProblem, connect, onRemoteSave, plannerRow, signInWith, storedUser } from './cloud'
 import { giveUpTurn, loadConfig, plannerDisk, sessionStore, takeTurn } from './files'
 import { addTodo, moveToDay, setDone, weekView } from './planner'
+import { editPost, socialView, type PostEdit, type SocialCursor } from './social'
 import { TabletSync } from './sync'
 
 const FROM_SCREEN = 1
@@ -42,13 +43,18 @@ async function serve(path: string) {
   let ready = false
   let note = ''
   let codeSent = false
+  let calendar: SocialCursor | null = null
 
   const draw = () => {
     if (!ready) return
-    const view = sync?.local ? weekView(sync.local, new Date(clock.now())) : null
-    const screen = !config ? 'setup' : !userId ? 'sign-in' : 'week'
+    const now = new Date(clock.now())
+    const doc = sync?.local
+    const social = doc && calendar ? socialView(doc, now, calendar) : null
+    if (!social) calendar = null
+    const week = doc && !social ? weekView(doc, now) : null
+    const screen = !config ? 'setup' : !userId ? 'sign-in' : social ? 'social' : 'week'
     const status = !sync ? '' : sync.pending ? (sync.state === 'error' ? 'Saved here, not sent yet' : 'Sending…') : sync.state === 'error' ? 'Offline' : sync.state === 'syncing' ? 'Checking…' : 'Up to date'
-    socket.send(TO_SCREEN, JSON.stringify({ screen, email: config?.email ?? '', codeSent, note: note || sync?.error || '', status, week: view }))
+    socket.send(TO_SCREEN, JSON.stringify({ screen, email: config?.email ?? '', codeSent, note: note || sync?.error || '', status, week, social }))
   }
 
   const setUser = (id: string | null) => {
@@ -57,6 +63,7 @@ async function serve(path: string) {
     if (live) void client!.removeChannel(live)
     live = null
     userId = id
+    calendar = null
     sync = id ? new TabletSync(plannerRow(client!, id), plannerDisk(id), clock, draw) : null
     if (id) {
       note = ''
@@ -66,12 +73,32 @@ async function serve(path: string) {
     draw()
   }
 
-  const handle = async (m: { op?: string; id?: string; day?: string; text?: string; done?: boolean }) => {
+  const handle = async (m: {
+    op?: string
+    id?: string
+    day?: string
+    text?: string
+    done?: boolean
+    calendar?: SocialCursor
+    post?: PostEdit
+  }) => {
     const day = DAY_KEYS.includes(m.day as DayKey) ? (m.day as DayKey) : null
     if (m.op === 'toggle' && m.id) sync?.edit((d) => setDone(d, m.id!, !!m.done))
     else if (m.op === 'move' && m.id && day) sync?.edit((d) => moveToDay(d, m.id!, day))
     else if (m.op === 'add' && day && m.text) sync?.edit((d) => addTodo(d, day, m.text!, randomUUID()))
-    else if (m.op === 'sync') void sync?.check()
+    else if (m.op === 'social' || m.op === 'week') {
+      calendar = m.op === 'social' ? m.calendar ?? null : null
+      draw()
+    } else if (m.op === 'post' && m.post && calendar && m.post.listId === calendar.listId) {
+      const post = m.post
+      sync?.edit((d) => {
+        const next = editPost(d, post, randomUUID())
+        // Show the destination in the same redraw as the edit, even on a crowded day.
+        const destination = post.to ?? (!post.id ? post.date : '')
+        if (next !== d && destination && calendar) calendar = { ...calendar, date: destination, tab: 'day', page: 'last' }
+        return next
+      })
+    } else if (m.op === 'sync') void sync?.check()
     else if (client && (m.op === 'send-code' || m.op === 'sign-in')) {
       note = m.op === 'sign-in' ? 'Signing in…' : 'Sending…'
       draw()

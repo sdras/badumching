@@ -957,6 +957,7 @@ dialog.palette-overlay::backdrop {
 .block { position: relative; }
 
 .block-row {
+  --row-hover: color-mix(in srgb, var(--text) 4%, transparent);
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -1144,6 +1145,30 @@ dialog.palette-overlay::backdrop {
   .block-row:focus-within .remove { opacity: 1; }
 }
 .remove:hover { color: var(--text); }
+
+/*
+ * The line under the pointer sits a shade darker, so on a wide page it is clear which line the ×
+ * at the far right belongs to; a touch darker again while the pointer is on the × itself. Cards,
+ * posts and the big blocks (pictures, tables, calendars) have a shape of their own and are left alone.
+ */
+@media (hover: hover) {
+  .block:where(:not(.type-image, .type-table, .type-calendar)) > .block-row:where(:not(.selected)):hover {
+    background: var(--row-hover);
+    box-shadow: 0 0 0 3px var(--row-hover);
+    border-radius: 4px;
+  }
+  .block:where(:not(.type-image, .type-table, .type-calendar)) > .block-row:where(:not(.selected)):has(.remove:hover) {
+    --row-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .board-cards > .block > .block-row:hover,
+  .social-posts > .block > .block-row:hover,
+  .social-lane .lane-row > .block-row:hover {
+    background: none;
+    box-shadow: none;
+  }
+  /* Modern rows are padded strips already: the shade fills the strip, with no ring around it. */
+  [data-look='modern'] .block-row:not(.selected):hover { box-shadow: none; }
+}
 
 .block-row.selected {
   background: var(--accent-soft);
@@ -5670,6 +5695,31 @@ kbd.key {
 
 .slash-menu .goal-colours button.sel { border-color: var(--text); }
 
+/* Fifteen colours: three rows of five, in a menu no wider than they need. */
+.slash-menu .goal-colours {
+  display: grid;
+  grid-template-columns: repeat(5, 18px);
+  gap: 8px 10px;
+  padding: 4px 9px 8px;
+  justify-content: start;
+}
+
+/* The goal's own dot is the way in: it opens the colours right under it. */
+button.goal-dot {
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+button.goal-dot:hover::before,
+button.goal-dot[aria-expanded='true']::before {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--goal) 30%, transparent);
+}
+
+.slash-menu.goal-colour-menu {
+  min-width: 0;
+  left: 14px;
+}
+
 .menu-hint-row {
   padding: 5px 9px 3px;
   font-size: 11px;
@@ -6886,4 +6936,18 @@ kbd.key {
   text-align: center;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Touch screens: iOS zooms the page into any field whose text is under 16px when it takes focus,
+ * and does not zoom back out. Every field is 16px there, so the page stays put. !important because
+ * each field sets its own smaller size by class; the page title and the sign-in code are already
+ * larger and keep their size.
+ */
+@media (pointer: coarse) {
+  input:not(.title-input, .code-field),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
