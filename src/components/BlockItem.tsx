@@ -110,7 +110,7 @@ const NO_TEXT = (type: BlockType) => type === 'table' || type === 'calendar' || 
 type Shape = 'rule' | 'calendar'
 
 /** ⌘⌥0/1/2 for text and headings, ⌘⇧7/8/9 for numbered, bulleted and to-do lists (as in Docs). */
-function shortcutType(e: KeyboardEvent<HTMLElement>): BlockType | null {
+export function shortcutType(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code'>): BlockType | null {
   if (!(e.metaKey || e.ctrlKey)) return null
   if (e.altKey && !e.shiftKey) {
     if (e.code === 'Digit0') return 'text'

@@ -59,6 +59,13 @@ export function DocToolbar({ list }: { list: List }) {
   const [ref, setRef] = useState<BlockRef | null>(null)
   const block = useStore((s) => (ref ? findBlock(s.data, ref) : undefined))
   const selected = useStore((s) => s.selected)
+  /** What the selected lines are: one kind, 'mixed', or null with nothing selected. */
+  const pickedType = useStore((s): BlockType | 'mixed' | null => {
+    const types = new Set(s.selected.map((r) => findBlock(s.data, r)?.type))
+    types.delete(undefined)
+    if (!types.size) return null
+    return types.size === 1 ? ([...types][0] as BlockType) : 'mixed'
+  })
   const convertBlock = useStore((s) => s.convertBlock)
   const onGoalsPage = useStore((s) => isGoalsList(s.data, list.id))
   const styles = onGoalsPage ? [...STYLES, GOAL_STYLE] : STYLES
@@ -127,7 +134,8 @@ export function DocToolbar({ list }: { list: List }) {
   const toggle = (m: Menu) => setMenu((cur) => (cur === m ? null : m))
 
   const setStyle = (type: BlockType) => {
-    if (selected.length > 1) convertMany(selected, type)
+    // Selected lines all change together; otherwise it is the line the caret is on.
+    if (selected.length) convertMany(selected, type)
     else if (ref) convertBlock(ref.loc, ref.id, type, ref.parentId)
     setMenu(null)
   }
@@ -204,8 +212,11 @@ export function DocToolbar({ list }: { list: List }) {
   const hasCalendar = holdsCalendar(list.items)
   const addCalendar = () => insertAtCaret([newBlock('calendar'), newBlock('text')])
 
-  const styleLabel = block ? (LABELS[block.type] ?? STYLES.find((s) => s.type === block.type)?.label ?? 'Text') : 'Text'
-  const styleFixed = !ref || (block !== undefined && LABELS[block.type] !== undefined)
+  const labelOf = (type: BlockType) => LABELS[type] ?? STYLES.find((s) => s.type === type)?.label ?? 'Text'
+  // With lines selected the menu speaks for them, whether or not there is a caret anywhere.
+  const styleLabel = pickedType ? (pickedType === 'mixed' ? 'Mixed' : labelOf(pickedType)) : block ? labelOf(block.type) : 'Text'
+  const styleFixed = pickedType ? false : !ref || (block !== undefined && LABELS[block.type] !== undefined)
+  const currentType = pickedType ?? block?.type
   const inline = (name: string, on: boolean, title: string, child: React.ReactNode) => (
     <button className={'tb-btn' + (on ? ' on' : '')} title={title} onMouseDown={keep} onClick={() => exec(name)}>
       {child}
@@ -230,7 +241,7 @@ export function DocToolbar({ list }: { list: List }) {
         {menu === 'style' && (
           <div className="slash-menu tb-menu" role="group" aria-label="Paragraph style" onMouseDown={keep}>
             {styles.map((s) => (
-              <button key={s.type} className={s.type === block?.type ? 'sel' : ''} onClick={() => setStyle(s.type)}>
+              <button key={s.type} className={s.type === currentType ? 'sel' : ''} onClick={() => setStyle(s.type)}>
                 {s.label}
               </button>
             ))}

@@ -95,7 +95,8 @@ export default function App() {
     const onDown = (e: MouseEvent) => {
       if (e.shiftKey || e.metaKey || e.ctrlKey) return
       // A press on an already-selected row is the start of dragging the group; keep the selection.
-      if (!(e.target as HTMLElement).closest('.grip, .slash-menu, .select-bar, .block-row.selected')) clearSelection()
+      // A page's toolbar acts on the selected lines, so a press there keeps them too.
+      if (!(e.target as HTMLElement).closest('.grip, .slash-menu, .select-bar, .doc-toolbar, .block-row.selected')) clearSelection()
     }
     document.addEventListener('keydown', onKey)
     document.addEventListener('mousedown', onDown)

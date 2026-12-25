@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Block } from '../types'
 import { WEEKDAYS } from '../types'
 import { findBlock, siblingsOf, useStore, type Loc } from '../store'
-import { TYPE_OPTIONS } from './BlockItem'
+import { TYPE_OPTIONS, shortcutType } from './BlockItem'
 import { serializeBlocks } from '../paste'
 
 /** True while something is being typed into: keys and the clipboard belong to it, not the selection. */
@@ -37,12 +37,21 @@ export function SelectionBar() {
   // With nothing selected there is no bar, and its menu does not wait open for the next selection.
   if (!selected.length && menu !== null) setMenu(null)
 
-  // Delete or Backspace removes the selection, Tab and ⇧Tab nest it and lift it out, and ⇧↓ / ⇧↑
-  // grow or shrink it a line at a time, as long as nothing is being typed into.
+  // Delete or Backspace removes the selection, Tab and ⇧Tab nest it and lift it out, ⇧↓ / ⇧↑
+  // grow or shrink it a line at a time, and the list and heading shortcuts (⌘⇧7/8/9, ⌘⌥0/1/2)
+  // turn every selected line, as long as nothing is being typed into.
   useEffect(() => {
     if (!selected.length) return
     const onKey = (e: KeyboardEvent) => {
       if (typingSomewhere()) return
+      const type = shortcutType(e)
+      if (type) {
+        e.preventDefault()
+        // As on a single line: the shortcut for what they already all are turns them back into text.
+        const already = selected.every((r) => findBlock(data, r)?.type === type)
+        convertMany(selected, already ? 'text' : type)
+        return
+      }
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
         deleteMany(selected)
@@ -69,7 +78,7 @@ export function SelectionBar() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [selected, data, deleteMany, clearSelection, selectRange, setSelection, indentMany, outdentMany])
+  }, [selected, data, deleteMany, clearSelection, selectRange, setSelection, indentMany, outdentMany, convertMany])
 
   // ⌘C / ⌘X take the selected lines with them, unless text is selected inside one.
   useEffect(() => {
