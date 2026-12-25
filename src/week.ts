@@ -291,6 +291,12 @@ export function formatWeekRange(start: string): string {
   return `${fmt(parseISODate(start))} – ${fmt(dayDate(start, 6))}`
 }
 
+/** "Aug 31 – Sep 20": from the Monday of the week starting `first` to the Sunday of the one starting `last`. */
+export function formatWeeksRange(first: string, last: string): string {
+  const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return `${fmt(parseISODate(first))} – ${fmt(dayDate(last, 6))}`
+}
+
 /** Open and done to-do counts, including ones nested inside toggles. */
 export function countTodos(blocks: Block[]): { open: number; done: number } {
   return blocks.reduce(
@@ -311,10 +317,36 @@ export function weekTotals(week: Week): { open: number; done: number } {
   return countTodos(DAY_KEYS.flatMap((k) => week.days[k]))
 }
 
+/**
+ * The archived weeks still waiting for a review, newest first: every week since the last one
+ * that was reviewed. After a long time away that is several, and they are reviewed as one.
+ * A week counts as reviewed when any copy of it is, so a duplicate left by an old sync can't
+ * bring a finished review back.
+ */
+export function pendingReviews(archive: Week[]): Week[] {
+  const reviewed = new Set(archive.filter((w) => w.reviewed).map((w) => w.start))
+  const newestFirst = [...archive].sort((a, b) => (a.start < b.start ? 1 : a.start > b.start ? -1 : 0))
+  const out: Week[] = []
+  for (const w of newestFirst) {
+    if (reviewed.has(w.start)) break
+    out.push(w)
+  }
+  return out
+}
+
 /** The most recent archived week, while its Monday review is still open. */
 export function pendingReview(data: AppData): Week | null {
-  const last = data.archive[0]
-  return last && !last.reviewed ? last : null
+  return pendingReviews(data.archive)[0] ?? null
+}
+
+/**
+ * Several weeks as one, for a review that covers them all: each day holds what that day held
+ * in every week, oldest first. It carries the newest week's id and start.
+ */
+export function pileWeeks(weeks: Week[]): Week {
+  const oldestFirst = [...weeks].reverse()
+  const days = Object.fromEntries(DAY_KEYS.map((k) => [k, oldestFirst.flatMap((w) => w.days[k])])) as Week['days']
+  return { id: weeks[0].id, start: weeks[0].start, days }
 }
 
 /** How many rollovers a to-do has survived; older data only knows that it was carried once. */

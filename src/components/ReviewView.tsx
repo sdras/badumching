@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Block, DayKey, List } from '../types'
 import { useStore, type BlockRef, type Loc } from '../store'
-import { carryCount, formatWeekRange, formatWeekTitle, reviewStats, weekNumber } from '../week'
+import { carryCount, formatWeekRange, formatWeeksRange, formatWeekTitle, pendingReviews, pileWeeks, reviewStats, weekNumber } from '../week'
 import { describeBalance, goalBalance, goals } from '../goals'
 import { celebrateWeek } from '../celebration'
 import { snoozeReview } from '../review'
@@ -223,8 +223,16 @@ function Sheet({ onDismiss, children }: { onDismiss: () => void; children: React
 export function ReviewView() {
   const open = useStore((s) => s.reviewOpen)
   const setReviewOpen = useStore((s) => s.setReviewOpen)
-  const week = useStore((s) => s.data.archive[0])
   const archive = useStore((s) => s.data.archive)
+  // Every week still waiting, newest first: after time away they are reviewed in one sitting, not one
+  // sheet after another. With nothing waiting, the sheet shows the last week as it was reviewed.
+  const weeks = useMemo(() => {
+    const waiting = pendingReviews(archive)
+    return waiting.length ? waiting : archive.slice(0, 1)
+  }, [archive])
+  const piled = weeks.length > 1
+  const week = useMemo(() => (weeks.length > 1 ? pileWeeks(weeks) : weeks[0]), [weeks])
+  const reviewed = weeks.length > 0 && weeks.every((w) => w.reviewed)
   const goalList = useStore((s) => goals(s.data))
   const notes = useStore((s) => s.data.week.days.notes)
   const lists = useStore((s) => s.data.lists)
@@ -234,9 +242,28 @@ export function ReviewView() {
   const stats = useMemo(() => (week ? reviewStats(week) : null), [week])
   // Where last week's finished time went, goal by goal, and which goals got nothing.
   const goalText = useMemo(
-    () => (week && goalList.length ? describeBalance(goalBalance(goalList, week, archive.slice(1)), 'last week') : null),
-    [week, goalList, archive],
+    () =>
+      week && goalList.length
+        ? describeBalance(
+            goalBalance(goalList, week, archive.filter((w) => !weeks.includes(w))),
+            piled ? `in the last ${weeks.length} weeks` : 'last week',
+          )
+        : null,
+    [week, goalList, archive, weeks, piled],
   )
+  // What got done: day by day for one week, week by week when several are reviewed together.
+  const doneGroups = useMemo(() => {
+    if (!stats) return []
+    if (!piled) return stats.doneByDay.map((g) => ({ key: g.key as string, label: DAY_LABEL[g.key], blocks: g.blocks }))
+    return weeks
+      .map((w) => ({
+        key: w.id,
+        label: `Week of ${formatWeekTitle(w.start)}`,
+        blocks: reviewStats(w).doneByDay.flatMap((g) => g.blocks),
+      }))
+      .filter((g) => g.blocks.length > 0)
+  }, [stats, piled, weeks])
+  const span = piled ? `the last ${weeks.length} weeks` : 'last week'
   const items = useMemo(
     () => [...triageItems(notes)].sort((a, b) => carryCount(b.block) - carryCount(a.block)),
     [notes],
@@ -272,13 +299,13 @@ export function ReviewView() {
 
   /** Not now: the sheet stays away for the rest of today, and the week header keeps its dot. */
   const later = () => {
-    if (!week.reviewed) snoozeReview(week.id)
+    if (!reviewed) snoozeReview(week.id)
     close()
   }
 
   const finish = () => {
     celebrateWeek(week)
-    markReviewed(week.id)
+    markReviewed(weeks.map((w) => w.id))
     close()
   }
 
@@ -294,12 +321,16 @@ export function ReviewView() {
       <header className="view-head">
         <div className="view-heading">
           <span className="eyebrow">
-            Weekly review · Week {weekNumber(week.start)} · {formatWeekRange(week.start)}
+            {piled
+              ? `Weekly review · ${weeks.length} weeks in one`
+              : `Weekly review · Week ${weekNumber(week.start)} · ${formatWeekRange(week.start)}`}
           </span>
-          <h1 className="view-title">Week of {formatWeekTitle(week.start)}</h1>
+          <h1 className="view-title">
+            {piled ? formatWeeksRange(weeks[weeks.length - 1].start, weeks[0].start) : `Week of ${formatWeekTitle(week.start)}`}
+          </h1>
         </div>
         <div className="view-tools">
-          {week.reviewed ? (
+          {reviewed ? (
             <>
               <span className="chip">Reviewed</span>
               <button className="ghost-btn" onClick={close}>
@@ -319,7 +350,7 @@ export function ReviewView() {
         </div>
       </header>
 
-      <section className="review-stats" aria-label="How last week went">
+      <section className="review-stats" aria-label={`How ${span} went`}>
         <Stat num={stats.done} label="Done" />
         <Stat num={stats.carried} label="Carried" />
         <Stat num={stats.finished === null ? '—' : `${stats.finished}%`} label="Finished" />
@@ -351,7 +382,7 @@ export function ReviewView() {
                 {items.length === 0 ? 'nothing waiting' : `${items.length} in Notes`}
               </span>
             </div>
-            {items.length > 0 && !week.reviewed && (
+            {items.length > 0 && !reviewed && (
               <button
                 className="ghost-btn carry-all"
                 title="Keep everything in Notes and finish the review"
@@ -375,7 +406,7 @@ export function ReviewView() {
           )}
         </section>
 
-        <section className="day-card review-card" aria-label="Done last week">
+        <section className="day-card review-card" aria-label={`Done ${piled ? `in ${span}` : span}`}>
           <header className="day-head">
             <div className="day-title">
               <span className="day-name">Done</span>
@@ -384,12 +415,12 @@ export function ReviewView() {
               </span>
             </div>
           </header>
-          {stats.doneByDay.length === 0 ? (
-            <p className="day-hint">Nothing was checked off last week.</p>
+          {doneGroups.length === 0 ? (
+            <p className="day-hint">Nothing was checked off {piled ? `in ${span}` : span}.</p>
           ) : (
-            stats.doneByDay.map((g) => (
+            doneGroups.map((g) => (
               <div key={g.key} className="done-group">
-                <div className="menu-label">{DAY_LABEL[g.key]}</div>
+                <div className="menu-label">{g.label}</div>
                 <ul className="done-list">
                   {g.blocks.map((b) => (
                     <li key={b.id} className="done-item">

@@ -23,6 +23,9 @@ import { deepEqual, mergeDocs } from './merge'
  * the document, so they trigger a fetch rather than being dropped.
  */
 
+/** How long startup waits to hear from the cloud before trusting this device's copy (ms). */
+const READY_WAIT = 8_000
+
 export type SyncStatus = 'unconfigured' | 'signed-out' | 'syncing' | 'synced' | 'error'
 
 interface SyncState {
@@ -40,6 +43,12 @@ interface SyncState {
   handoff: boolean
   /** True while the Realtime channel is up, so other devices' saves arrive at once rather than at the next check. */
   live: boolean
+  /**
+   * True once this device knows what the cloud says, or that it has nothing to ask: no sync set up,
+   * nobody signed in, or the first pull is over (it may have failed, as it does offline). Until then
+   * what is on screen may be an old copy, so nothing should act on it as news, the weekly review least of all.
+   */
+  ready: boolean
 }
 
 export const useSync = create<SyncState>(() => ({
@@ -50,6 +59,7 @@ export const useSync = create<SyncState>(() => ({
   pending: false,
   handoff: false,
   live: false,
+  ready: !supabase,
 }))
 
 /** A full pull and reconcile right now, whatever the last check said: the button in the Sync panel. */
@@ -559,6 +569,8 @@ function teardown() {
 
 async function onSession(session: Session | null) {
   const uid = session?.user.id ?? null
+  // Nobody signed in: this device's copy is all there is.
+  if (!uid && !useSync.getState().ready) useSync.setState({ ready: true })
   if (uid === userId) {
     if (uid) useSync.setState({ email: session?.user.email ?? null })
     return
@@ -583,12 +595,19 @@ async function onSession(session: Session | null) {
     base = isDoc(saved) ? saved : null
     await doPull()
   })
+  // The first pull is over, whichever way it went.
+  if (!useSync.getState().ready) useSync.setState({ ready: true })
   if (userId === uid) listen()
 }
 
 /** Call once at startup. Does nothing until Supabase is configured. */
 export function startSync() {
   if (!supabase) return
+
+  // A cloud that never answers must not hold the app back for good: after a while this device's copy will do.
+  window.setTimeout(() => {
+    if (!useSync.getState().ready) useSync.setState({ ready: true })
+  }, READY_WAIT)
 
   // The initial session arrives through the same listener (INITIAL_SESSION).
   // Work is deferred a tick, as supabase-js asks, so the callback never blocks the auth client.

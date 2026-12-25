@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStore } from './store'
 import { Sidebar } from './components/Sidebar'
 import { WeekView } from './components/WeekView'
@@ -20,6 +20,7 @@ import { importWeekMeetings } from './calendar'
 import { hasHeavyImages, slimEmbedded } from './covers'
 import { pendingReview } from './week'
 import { isReviewSnoozed } from './review'
+import { useSync } from './sync'
 import { ACCENTS, isHexColor } from './components/Sidebar'
 
 /** The orange of the app icon; the tab icon uses it too. The in-app mark keeps following the accent. */
@@ -55,6 +56,8 @@ export default function App() {
   const redo = useStore((s) => s.redo)
   const lastChangeWasTyping = useStore((s) => s.lastChangeWasTyping)
   const pendingId = useStore((s) => pendingReview(s.data)?.id ?? null)
+  const syncReady = useSync((s) => s.ready)
+  const lastPendingId = useRef(pendingId)
 
   // The sign-in link that opened this page was no good (used already, or expired): say so rather than land silently.
   useEffect(() => {
@@ -125,10 +128,18 @@ export default function App() {
   }, [])
 
   // A week was archived and not yet reviewed, however that happened (load, sync, or the timer):
-  // the review floats up, unless "Later" was pressed today.
+  // the review floats up, unless "Later" was pressed today. A signed-in device first hears what the
+  // cloud says: a review finished on another device must not come up again from this one's old copy.
+  // And when the news arrives while the sheet is up (finished elsewhere a moment ago), it goes away.
   useEffect(() => {
-    if (pendingId && !isReviewSnoozed(pendingId)) useStore.getState().setReviewOpen(true)
-  }, [pendingId])
+    const was = lastPendingId.current
+    lastPendingId.current = pendingId
+    if (!pendingId) {
+      if (was) useStore.getState().setReviewOpen(false)
+      return
+    }
+    if (syncReady && !isReviewSnoozed(pendingId)) useStore.getState().setReviewOpen(true)
+  }, [pendingId, syncReady])
 
   // Pictures heavier than the screen needs (pasted in whole, or from before there was a budget)
   // are re-encoded a moment after they land, outside the undo history.

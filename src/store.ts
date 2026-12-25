@@ -558,7 +558,8 @@ interface Store {
   /** A picture that finished preparing lands in its block, wherever that block is now; no history step. */
   setImage(id: string, src: string): void
   /** Close the Monday review of an archived week. */
-  markReviewed(weekId: string): void
+  /** Finish the review of these archived weeks (several when weeks piled up and were reviewed as one). */
+  markReviewed(weekIds: string[]): void
   /** Step the document back to before the last change, or forward again. False when there is nothing to do. */
   undo(): boolean
   redo(): boolean
@@ -1581,10 +1582,10 @@ export const useStore = create<Store>((set, get) => {
     setCalendarConfig: (calendar) =>
       update((d) => ({ ...d, settings: { ...d.settings, calendar } })),
 
-    markReviewed: (weekId) =>
+    markReviewed: (weekIds) =>
       update((d) => ({
         ...d,
-        archive: d.archive.map((w) => (w.id === weekId ? { ...w, reviewed: true } : w)),
+        archive: d.archive.map((w) => (weekIds.includes(w.id) && !w.reviewed ? { ...w, reviewed: true } : w)),
       })),
 
     setAnthropicKey: (anthropicKey) =>

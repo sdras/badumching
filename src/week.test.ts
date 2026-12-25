@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppData, Block, DayKey, Routine, Week } from './types'
-import { canStartNextWeek, dealAcross, earlyRollover, nextWeekStart, repeatLabel, rolloverIfNeeded, stableId, stampRoutines, trimRoutine, weekdaysAhead } from './week'
+import { canStartNextWeek, dealAcross, earlyRollover, nextWeekStart, pendingReview, pendingReviews, pileWeeks, repeatLabel, reviewStats, rolloverIfNeeded, stableId, stampRoutines, trimRoutine, weekdaysAhead } from './week'
 
 const todo = (id: string, text: string, extra: Partial<Block> = {}): Block => ({ id, type: 'todo', text, done: false, ...extra })
 
@@ -185,5 +185,45 @@ describe('routines on chosen days', () => {
     expect(repeatLabel({ ...gym, days: ['weekend'] })).toBe('every weekend')
     expect(repeatLabel(gym)).toBe('on Mon, Wed, weekend')
     expect(repeatLabel({ ...gym, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'weekend'] })).toBe('every day')
+  })
+})
+
+describe('weeks waiting for review', () => {
+  const w = (id: string, start: string, reviewed?: boolean, over: Partial<Record<DayKey, Block[]>> = {}): Week => ({
+    ...week(id, start, over),
+    ...(reviewed ? { reviewed } : {}),
+  })
+
+  it('is every week since the last reviewed one, newest first', () => {
+    const archive = [w('c', '2026-09-21'), w('b', '2026-09-14'), w('a', '2026-09-07', true), w('z', '2026-08-31')]
+    expect(pendingReviews(archive).map((x) => x.id)).toEqual(['c', 'b'])
+  })
+
+  it('is nothing once the latest week is reviewed, whatever older weeks say', () => {
+    const archive = [w('c', '2026-09-21', true), w('b', '2026-09-14'), w('a', '2026-09-07')]
+    expect(pendingReviews(archive)).toEqual([])
+    expect(pendingReview({ ...data(), archive })).toBeNull()
+  })
+
+  it('goes by date, not by where a sync left the week in the list', () => {
+    const archive = [w('b', '2026-09-14'), w('c', '2026-09-21', true)]
+    expect(pendingReviews(archive)).toEqual([])
+  })
+
+  it('takes a week as reviewed when any copy of it is', () => {
+    const archive = [w('c-other-device', '2026-09-21'), w('c', '2026-09-21', true), w('b', '2026-09-14')]
+    expect(pendingReviews(archive)).toEqual([])
+  })
+
+  it('piles several weeks into one for the numbers', () => {
+    const newer = w('c', '2026-09-21', false, { mon: [todo('1', 'One', { done: true })], tue: [todo('2', 'Two')] })
+    const older = w('b', '2026-09-14', false, { mon: [todo('3', 'Three', { done: true }), todo('4', 'Four', { done: true })] })
+    const pile = pileWeeks([newer, older])
+    expect(pile.start).toBe('2026-09-21')
+    expect(pile.days.mon.map((b) => b.id)).toEqual(['3', '4', '1'])
+    const stats = reviewStats(pile)
+    expect(stats.done).toBe(3)
+    expect(stats.carried).toBe(1)
+    expect(stats.finished).toBe(75)
   })
 })

@@ -3,7 +3,7 @@ import { DAY_KEYS, GOAL_MARKERS, goalMarkerOf } from './types'
 import { useSync } from './sync'
 import { newBlock, nextHue, useStore, type BlockRef, type Loc } from './store'
 import { ACCENTS } from './components/Sidebar'
-import { canStartNextWeek, carryCount, dayDate, dealAcross, formatWeekRange, formatWeekShort, isWeekend, nextWeekStart, parseISODate, repeatLabel, reviewStats, routineDays, toISODate, weekdaysAhead, weekStart } from './week'
+import { canStartNextWeek, carryCount, dayDate, dealAcross, formatWeekRange, formatWeekShort, isWeekend, nextWeekStart, parseISODate, pendingReviews, repeatLabel, reviewStats, routineDays, toISODate, weekdaysAhead, weekStart } from './week'
 import {
   BEAT_KEYS,
   NEWSLETTER_LIKE,
@@ -2816,6 +2816,8 @@ const RAW_SPECS: ToolSpec[] = [
       const done = s.doneByDay.flatMap((g) => g.blocks.map((b) => `${plain(b.text)} (${DAY_SHORT[g.key]})`))
       if (done.length) lines.push(`Done: ${done.slice(0, 8).join('; ')}${done.length > 8 ? `; +${done.length - 8} more` : ''}`)
       if (isLast) {
+        const unreviewed = pendingReviews(archive).length
+        if (unreviewed > 1) lines.push(`${unreviewed} weeks are waiting for review; the app reviews them as one, and finish_review closes them all.`)
         const waiting = notesToTriage()
         if (!waiting.length) lines.push('Nothing is waiting in Notes.')
         else {
@@ -2834,19 +2836,20 @@ const RAW_SPECS: ToolSpec[] = [
   {
     name: 'finish_review',
     description:
-      'Close last week\'s review: mark it reviewed and put the review sheet away. Whatever is still in Notes stays there, so this also serves as "carry everything over" when the user has no time to triage.',
+      'Close last week\'s review: mark it reviewed (along with any earlier weeks still waiting, which are reviewed as one) and put the review sheet away. Whatever is still in Notes stays there, so this also serves as "carry everything over" when the user has no time to triage.',
     inputSchema: { type: 'object', properties: {} },
     execute: () => {
       const { data, markReviewed, setReviewOpen } = useStore.getState()
       const w = data.archive[0]
       if (!w) throw new ToolError('There is no past week to review yet.')
-      const label = `the week of ${formatWeekShort(w.start)}`
-      if (w.reviewed) {
+      const open = pendingReviews(data.archive)
+      const label = open.length > 1 ? `the last ${open.length} weeks` : `the week of ${formatWeekShort(w.start)}`
+      if (!open.length) {
         setReviewOpen(false)
         return `The review of ${label} was already finished.`
       }
       const waiting = notesToTriage().length
-      markReviewed(w.id)
+      markReviewed(open.map((x) => x.id))
       setReviewOpen(false)
       return `Finished the review of ${label}. ${waiting === 0 ? 'Notes is clear.' : `${waiting} item${waiting === 1 ? '' : 's'} stay in Notes.`}`
     },
