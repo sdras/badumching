@@ -545,6 +545,8 @@ interface Store {
   setCoverPos(coverPos: number): void
   setCoverHidden(coverHidden: boolean): void
   setPageCoverHidden(listId: string, coverHidden: boolean): void
+  /** Give a page an icon of its own; undefined puts back the one its kind comes with. */
+  setPageIcon(listId: string, icon: string | undefined): void
   setCalendarConfig(config?: CalendarConfig): void
   setAnthropicKey(anthropicKey?: string): void
   setGeminiKey(geminiKey?: string): void
@@ -1576,6 +1578,12 @@ export const useStore = create<Store>((set, get) => {
 
     setCoverHidden: (coverHidden) =>
       update((d) => ({ ...d, settings: { ...d.settings, coverHidden } })),
+
+    setPageIcon: (listId, icon) =>
+      update((d) => ({
+        ...d,
+        lists: d.lists.map((l) => (l.id === listId ? { ...l, icon } : l)),
+      })),
 
     setPageCoverHidden: (listId, coverHidden) =>
       update((d) => ({

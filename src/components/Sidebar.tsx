@@ -12,6 +12,7 @@ import { useSync, type SyncStatus } from '../sync'
 import { applyDefaultPageCover } from '../unsplash'
 import { DEFAULT_DAY_HOURS } from '../capacity'
 import { isEnter } from '../keys'
+import { PageIcon } from '../pageIcons'
 
 export const ACCENTS = [
   { id: 'iris', color: '#5b5bd6' },
@@ -222,41 +223,13 @@ function Icon({ name, className = 'nav-icon' }: { name: IconName; className?: st
           <circle cx="2.5" cy="12" r=".9" fill="currentColor" stroke="none" />
         </svg>
       )
+    // The page kinds draw from the same set a page's own icon is picked from.
     case 'doc':
-      return (
-        <svg {...shared}>
-          <path d="M4 1.5h5.5L13 5v9.5H4z" />
-          <path d="M9.5 1.5V5H13M6.5 8.5h3M6.5 11h3" />
-        </svg>
-      )
     case 'journal':
-      return (
-        <svg {...shared}>
-          <path d="M3 2.5h8a2 2 0 0 1 2 2v9h-8a2 2 0 0 1-2-2z" />
-          <path d="M5.5 2.5v11M8.5 6.2c.5-1 2-1 2.3.1.2.9-1.2 2-2.3 2.6-1.1-.6-2.5-1.7-2.3-2.6.3-1.1 1.8-1.1 2.3-.1z" fill="currentColor" stroke="none" opacity=".7" />
-        </svg>
-      )
     case 'board':
-      return (
-        <svg {...shared}>
-          <rect x="1.5" y="2.5" width="3.6" height="11" rx="1" />
-          <rect x="6.2" y="2.5" width="3.6" height="7.5" rx="1" />
-          <rect x="10.9" y="2.5" width="3.6" height="9.5" rx="1" />
-        </svg>
-      )
     case 'gantt':
-      return (
-        <svg {...shared} strokeWidth={2.2}>
-          <path d="M2 4h6.5M5.5 8h8M2.5 12h5" />
-        </svg>
-      )
     case 'social':
-      return (
-        <svg {...shared}>
-          <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
-          <path d="M5.3 10.7a3.8 3.8 0 0 1 0-5.4M10.7 5.3a3.8 3.8 0 0 1 0 5.4M3.2 12.8a6.8 6.8 0 0 1 0-9.6M12.8 3.2a6.8 6.8 0 0 1 0 9.6" />
-        </svg>
-      )
+      return <PageIcon kind={name} className={className} />
     case 'folder':
       return (
         <svg {...shared}>
@@ -361,9 +334,6 @@ function NavItem({
   )
 }
 
-const pageIcon = (kind: PageKind | undefined): IconName =>
-  kind === 'journal' ? 'journal' : kind === 'board' ? 'board' : kind === 'gantt' ? 'gantt' : kind === 'social' ? 'social' : 'doc'
-
 function PageRow({ page }: { page: List }) {
   const kind = page.kind ?? 'doc'
   const dropLoc: Loc | undefined =
@@ -376,7 +346,7 @@ function PageRow({ page }: { page: List }) {
         : { kind: 'list', listId: page.id }
   return (
     <NavItem view={{ name: 'list', listId: page.id }} dropLoc={dropLoc} pageId={page.id}>
-      <Icon name={pageIcon(kind)} />
+      <PageIcon icon={page.icon} kind={kind} />
       <span className="nav-text">{page.name}</span>
     </NavItem>
   )

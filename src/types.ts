@@ -146,6 +146,8 @@ export interface GanttTask {
 export interface List {
   id: string
   name: string
+  /** The icon picked for this page (an id from src/pageIcons.tsx); absent → the one its kind comes with. */
+  icon?: string
   /** Page template; absent → 'list'. */
   kind?: PageKind
   items: Block[]

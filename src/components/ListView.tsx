@@ -10,6 +10,7 @@ import { DocToolbar } from './DocToolbar'
 import { holdsGoal, isGoalsList, weekAlignment } from '../goals'
 import { pageCounts } from '../social'
 import { isEnter } from '../keys'
+import { IconPicker } from './IconPicker'
 
 const KIND_LABEL: Record<PageKind, string> = {
   list: 'Page',
@@ -104,6 +105,7 @@ export function ListView({ listId }: { listId: string }) {
               {isGoals ? 'Stop using for goals' : 'Use for goals'}
             </button>
           )}
+          <IconPicker list={list} />
           {list.coverHidden && (
             <button className="ghost-btn subtle" onClick={() => setPageCoverHidden(list.id, false)}>
               Add cover
