@@ -244,6 +244,8 @@ export interface Settings {
 export interface Folder {
   id: string
   name: string
+  /** True → an archive: a folder in the sidebar's Archive section, for pages that are put away. */
+  archive?: boolean
 }
 
 /** The days a routine can land on: the five weekdays, and the weekend as one. */

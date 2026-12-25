@@ -386,17 +386,19 @@ function FolderRow({ folder, pages }: { folder: Folder; pages: List[] }) {
   const renameFolder = useStore((s) => s.renameFolder)
   const deleteFolder = useStore((s) => s.deleteFolder)
   const movePageToFolder = useStore((s) => s.movePageToFolder)
-  const [open, setOpen] = useState(true)
+  // An archive is for things put away, so it stays folded until asked; an empty one shows where to drop.
+  const [open, setOpen] = useState(!folder.archive || pages.length === 0)
   const [renaming, setRenaming] = useState(false)
   const [over, setOver] = useState(false)
   const { slot, dropProps } = useRowDrop(folder.id, ':scope > .nav-item')
+  const what = folder.archive ? 'archive' : 'folder'
 
   return (
     <div className="side-folder">
       <div
-        className={'nav-item folder-row' + (over ? ' drag-over' : '')}
+        className={'nav-item folder-row' + (folder.archive ? ' archive-row' : '') + (over ? ' drag-over' : '')}
         role="button"
-        draggable={!renaming}
+        draggable={!renaming && !folder.archive}
         onDragStart={(e: DragEvent) => {
           e.dataTransfer.setData(FOLDER_DRAG, folder.id)
           e.dataTransfer.effectAllowed = 'move'
@@ -423,7 +425,8 @@ function FolderRow({ folder, pages }: { folder: Folder; pages: List[] }) {
         <span className={'caret' + (open ? ' open' : '')}>
           <Icon name="chevron" className="" />
         </span>
-        <Icon name="folder" />
+        {/* An archive reads like the weekly one above it: a caret and a name, no folder icon. */}
+        {!folder.archive && <Icon name="folder" />}
         {renaming ? (
           <input
             className="nav-input inline"
@@ -439,14 +442,15 @@ function FolderRow({ folder, pages }: { folder: Folder; pages: List[] }) {
             {folder.name}
           </span>
         )}
+        {folder.archive && !renaming && pages.length > 0 && <span className="nav-count">{pages.length}</span>}
         <button
           className="remove folder-remove"
-          aria-label="Delete folder"
+          aria-label={`Delete ${what}`}
           onClick={(e) => {
             e.stopPropagation()
             if (
               pages.length === 0 ||
-              confirm(`Delete folder “${folder.name}”? Its ${pages.length} pages move back out.`)
+              confirm(`Delete ${what} “${folder.name}”? Its ${pages.length} pages move back out.`)
             ) {
               deleteFolder(folder.id)
             }
@@ -588,6 +592,43 @@ function NewPage() {
           document.body,
         )}
     </>
+  )
+}
+
+/** "New archive": the row turns into a name field; Enter makes an archive folder to drag pages into. */
+function NewArchive() {
+  const addFolder = useStore((s) => s.addFolder)
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const stop = () => {
+    setNaming(false)
+    setName('')
+  }
+  if (!naming) {
+    return (
+      <button className="nav-item quiet" onClick={() => setNaming(true)}>
+        <Icon name="plus" />
+        New archive
+      </button>
+    )
+  }
+  return (
+    <input
+      className="nav-input"
+      autoFocus
+      placeholder="Archive name"
+      aria-label="Archive name"
+      value={name}
+      onChange={(e) => setName(e.target.value)}
+      onBlur={stop}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') stop()
+        else if (isEnter(e) && name.trim()) {
+          addFolder(name.trim(), true)
+          stop()
+        }
+      }}
+    />
   )
 }
 
@@ -745,6 +786,7 @@ export function Sidebar() {
         </div>
         <NewPage />
 
+        <div className="nav-label">Archive</div>
         <button
           className="nav-item folder"
           aria-expanded={archiveOpen}
@@ -766,6 +808,12 @@ export function Sidebar() {
             ))}
           </div>
         )}
+        {folders
+          .filter((f) => f.archive)
+          .map((f) => (
+            <FolderRow key={f.id} folder={f} pages={lists.filter((l) => l.folderId === f.id)} />
+          ))}
+        <NewArchive />
       </nav>
 
       <footer className="sidebar-foot">

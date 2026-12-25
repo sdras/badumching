@@ -296,7 +296,8 @@ const inFolder = (l: List, folders: Folder[]) => !!l.folderId && folders.some((f
  */
 export function sidebarOrder(data: Pick<AppData, 'lists' | 'folders' | 'order'>): string[] {
   const pages = data.lists.filter((l) => !inFolder(l, data.folders)).map((l) => l.id)
-  const folders = data.folders.map((f) => f.id)
+  // Archive folders have a section of their own, under the pages.
+  const folders = data.folders.filter((f) => !f.archive).map((f) => f.id)
   const known = new Set([...pages, ...folders])
   const seen = new Set<string>()
   const out: string[] = []
@@ -486,7 +487,8 @@ interface Store {
   addList(name: string, kind?: PageKind, init?: Partial<List>): string
   renameList(id: string, name: string): void
   deleteList(id: string): void
-  addFolder(name: string): void
+  /** A new folder among the pages, or (with `archive`) a new archive in the Archive section. */
+  addFolder(name: string, archive?: boolean): void
   renameFolder(id: string, name: string): void
   /** Delete a folder; its pages move back to the top level. */
   deleteFolder(id: string): void
@@ -1199,8 +1201,8 @@ export const useStore = create<Store>((set, get) => {
         return withBlocks(removed, to, [...dest.slice(0, at), block, ...dest.slice(at)])
       }),
 
-    addFolder: (name) =>
-      update((d) => ({ ...d, folders: [...d.folders, { id: uid(), name }] })),
+    addFolder: (name, archive) =>
+      update((d) => ({ ...d, folders: [...d.folders, { id: uid(), name, ...(archive ? { archive: true } : {}) }] })),
 
     renameFolder: (id, name) =>
       update((d) => ({
@@ -1225,6 +1227,8 @@ export const useStore = create<Store>((set, get) => {
         const isFolder = d.folders.some((f) => f.id === id)
         const page = d.lists.find((l) => l.id === id)
         if ((!isFolder && !page) || (isFolder && folderId)) return d
+        // An archive stays in the Archive section; it has no place among the pages.
+        if (d.folders.some((f) => f.id === id && f.archive)) return d
         if (folderId && !d.folders.some((f) => f.id === folderId)) return d
         const top = sidebarOrder(d)
         // The slot was counted with the row still in place; taking it out shifts later slots up one.
