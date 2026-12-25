@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Align, Block, BlockType, List } from '../types'
 import { findBlock, newBlock, useStore, type BlockRef } from '../store'
+import { VoiceNoteButton } from './VoiceNote'
+import { escapeHtml } from '../voiceNote'
 import {
   COLORS,
   EDITABLE,
@@ -335,6 +337,12 @@ export function DocToolbar({ list }: { list: List }) {
           <Icon d="M2.5 3.5h11v10h-11zM2.5 7h11M5.5 2v3M10.5 2v3" />
           Calendar
         </button>
+        {/* Icon only: with a word beside it the row no longer fits a page's width. */}
+        <VoiceNoteButton
+          className="tb-btn"
+          title="Voice note: say it, and it is written down here"
+          onLines={(lines) => insertAtCaret(lines.map((l) => newBlock('text', escapeHtml(l))))}
+        />
         {menu === 'table' && (
           <div className="slash-menu tb-menu tb-grid-menu" onMouseDown={keep}>
             <div className="tb-grid" onMouseLeave={() => setGrid({ r: 3, c: 3 })}>

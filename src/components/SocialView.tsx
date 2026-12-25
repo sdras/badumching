@@ -5,6 +5,8 @@ import { useStore, type BlockRef, type Loc } from '../store'
 import { dayDate, parseISODate, toISODate, weekStart } from '../week'
 import { multilineText, plainText } from '../text'
 import { AddBlock, BlockItem } from './BlockItem'
+import { Handwriting } from './Handwriting'
+import { appendTranscript } from '../ink'
 import { TitleEditor } from './TitleEditor'
 import { DropLine, useTodoDrop } from './TodoSection'
 import { TagPicker, tagChipStyle } from './BoardView'
@@ -211,11 +213,12 @@ function PostMeta({
         )}
         {onOpen && (
           <button
-            className={'post-open' + (block.children?.length ? ' has-notes' : '')}
+            className={'post-open' + (block.ink || block.children?.length ? ' has-notes' : '')}
             title="Open to think it through (⌘↩) · drag the card to a day, or between the lanes"
-            aria-label="Open"
+            aria-label={block.ink ? 'Open handwriting' : 'Open'}
             onClick={onOpen}
           >
+            {block.ink && <span className="post-notes">Handwriting</span>}
             {block.children?.length ? (
               <span className="post-notes">
                 {block.children.length} {block.children.length === 1 ? 'note' : 'notes'}
@@ -279,7 +282,7 @@ function ConfirmPill({ list }: { list: List }) {
           {late.map((p) => (
             <div className="confirm-row" key={p.block.id}>
               <span className="when">{fmtDay(p.date ?? '')}</span>
-              <span className="what">{plainText(p.block.text) || 'Untitled post'}</span>
+              <span className="what">{plainText(p.block.text) || (p.block.ink ? 'Handwritten post' : 'Untitled post')}</span>
               <span className="confirm-end">
                 {stateOf(p.block, p.date ?? today, today) === 'lapsed' && (
                   <span className="confirm-note" title="Still a draft when its day passed">
@@ -315,6 +318,7 @@ const postText = (block: Block): string =>
 /** Puts the post and its notes on the clipboard, for pasting into the platform it is going out on. */
 function CopyPost({ block }: { block: Block }) {
   const [copied, setCopied] = useState(false)
+  if (block.ink && !postText(block)) return null
   return (
     <button
       className="ghost-btn subtle idea-copy"
@@ -348,8 +352,8 @@ function IdeaModal({ list, id, week, onClose }: { list: List; id: string; week: 
   // Open straight into writing: the caret lands on the notes' new line.
   const focusNotes = () => bodyRef.current?.querySelector<HTMLInputElement>('.add-input')?.focus()
   useEffect(() => {
-    focusNotes()
-  }, [id])
+    if (!found?.block.ink) focusNotes()
+  }, [id, found?.block.ink])
 
   if (!found) return null
   const { block, loc, date: scheduledDate } = found
@@ -373,17 +377,26 @@ function IdeaModal({ list, id, week, onClose }: { list: List; id: string; week: 
             {scheduledDate ? ` · ${fmtLong(scheduledDate)}` : ''}
           </span>
           <CopyPost block={block} />
-          <button className="remove idea-close" aria-label="Close" onClick={onClose}>
+          <button className="idea-close" aria-label="Close" onClick={onClose}>
             ×
           </button>
         </header>
         <div className="idea-body" ref={bodyRef}>
           <TitleEditor
             html={block.text}
+            placeholder={block.ink ? 'Handwritten post' : undefined}
             onChange={(html) => updateBlock(loc, block.id, { text: html })}
             onEnter={focusNotes}
           />
           <PostMeta list={list} loc={loc} block={block} withStage />
+          {block.ink && (
+            <Handwriting
+              key={block.ink.id}
+              ink={block.ink}
+              hasText={!!plainText(block.text)}
+              onApply={(text) => updateBlock(loc, block.id, { text: appendTranscript(block.text, text) })}
+            />
+          )}
           <section className="idea-notes">
             <h3 className="social-title">Notes</h3>
             <ul className="todos">

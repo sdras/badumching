@@ -5340,6 +5340,34 @@ kbd.key {
   .icon-pick-menu { right: auto; left: 0; }
 }
 
+/* ————— voice notes ————— */
+.voice-note { gap: 6px; }
+
+.voice-note.recording { color: var(--text); }
+
+.voice-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #e5484d;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes voice-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-dot { animation: none; }
+}
+
 .more-wrap { position: relative; }
 
 .more-btn {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppData, Block, DayKey } from '../../src/types'
 import { onRemoteSave, plannerRow } from './cloud'
 import { addTodo, moveToDay, setDone } from './planner'
-import { editPost, socialView } from './social'
+import { editPost, readInk, socialView } from './social'
 import { TabletSync, type Clock, type Saved } from './sync'
 
 const UID = 'u1'
@@ -181,6 +181,36 @@ describe('a tablet beside the web app', () => {
     w.store().updateBlock({ kind: 'schedule', listId, date }, idea.id, { text: 'New time<br>See you at two.' })
     await settle()
     expect(socialView(sync.local!, new Date(), { listId, date })?.rows[0].text).toBe('New time\nSee you at two.')
+  })
+
+  it('reopens offline handwriting from disk and merges new strokes with a web transcription', async () => {
+    const w = await web()
+    const listId = 'social'
+    w.edit((d) => ({ ...d, lists: [...d.lists, { id: listId, name: 'Posts', kind: 'social', items: [] }] }))
+    await settle()
+    const { sync, disk } = tablet()
+    await settle()
+    const loc = { listId, date: '' }
+    const strokes = [[12, 20, 22, 50]]
+    H.cloud.offline.tablet = true
+    sync.edit((d) => editPost(d, { ...loc, stage: 'draft', strokes }, 'p'))
+    sync.stop()
+    const reopened = tablet(disk).sync
+    const request = { ...loc, id: 'p', inkId: 'p' }
+    expect(readInk(reopened.local!, request)).toEqual(strokes)
+    H.cloud.offline.tablet = false
+    await through(reopened.check())
+    const webPost = () => w.doc().lists.find((l) => l.id === listId)!.items[0]
+    expect(webPost()).toMatchObject({ text: '', ink: { id: 'p', strokes } })
+    H.cloud.offline.tablet = true
+    const continued = [...strokes, [300, 200]]
+    reopened.edit((d) => editPost(d, { ...request, strokes: continued }, 'next'))
+    w.store().updateBlock({ kind: 'list', listId }, 'p', { text: 'A thought<br>and another' })
+    await settle()
+    H.cloud.offline.tablet = false
+    await through(reopened.check())
+    expect(webPost()).toMatchObject({ text: 'A thought<br>and another', ink: { id: 'next', strokes: continued } })
+    expect(reopened.local!.lists.find((l) => l.id === listId)!.items[0]).toEqual(webPost())
   })
 
   it('merges what both did while the tablet was offline', async () => {

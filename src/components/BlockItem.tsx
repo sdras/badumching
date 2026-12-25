@@ -815,6 +815,11 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
     }
 
     if (e.key === 'Backspace' && !e.metaKey && !e.altKey && !e.ctrlKey) {
+      if (plain === '' && block.ink) {
+        // An ink-only post still has content. Leave deletion to the explicit remove action.
+        e.preventDefault()
+        return
+      }
       if (plain === '') {
         // Empty: the line goes, and the caret lands at the end of the one above.
         const prev = siblings[index - 1]
@@ -962,6 +967,7 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
       ref={editorRef}
       className={'block-text ' + block.type + (block.type === 'image' ? ' caption' : '') + alignClass}
       style={block.type === 'goal' ? ({ '--goal': goalHue(block) } as CSSProperties) : undefined}
+      data-handwritten={block.ink ? '' : undefined}
       contentEditable={!readOnly}
       suppressContentEditableWarning
       onInput={onInput}

@@ -242,7 +242,14 @@ Item {
                     x: 56 * screen.u
                     y: 18 * screen.u
                     width: actions.x - x - 20 * screen.u
-                    text: line.post.text.replace(/\n+/g, "\n") || "Untitled post"
+                    text: {
+                        if (line.post.text)
+                            return line.post.text.replace(/\n+/g, "\n");
+                        if (!line.post.inkId)
+                            return "Untitled post";
+                        return line.post.stage === "draft" ? "Handwritten draft" :
+                            line.post.stage === "idea" ? "Handwritten idea" : "Handwritten post";
+                    }
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     textFormat: Text.PlainText
@@ -258,6 +265,8 @@ Item {
                     width: name.width
                     text: {
                         const meta = [sheet.stageLabel(line.post.stage)];
+                        if (line.post.inkId && line.post.text)
+                            meta.push("Handwriting");
                         if (screen.view.tab !== "day" && line.post.when)
                             meta.push(line.post.when);
                         return meta.concat(screen.view.tags.filter(t => line.post.platforms.includes(t.id)).map(t => t.name)).join("  ·  ");
@@ -283,7 +292,7 @@ Item {
                         app: screen.app
                         size: 31
                         boxed: true
-                        label: line.post.readOnly ? "Status" : "Edit"
+                        label: line.post.readOnly && !line.post.inkId ? "Status" : "Edit"
                         onTapped: sheet.open(line.post)
                     }
                 }
@@ -301,8 +310,8 @@ Item {
             Text {
                 x: 4 * screen.u
                 y: 38 * screen.u
-                text: screen.view.tab === "idea" ? "Jot down an idea…" : screen.view.tab === "draft" ?
-                    "Start a draft…" : "Write a post for " + screen.view.selected + "…"
+                text: screen.view.tab === "idea" ? "Tap to handwrite an idea…" : screen.view.tab === "draft" ?
+                    "Tap to handwrite a draft…" : "Tap to handwrite a post for " + screen.view.selected + "…"
                 font.family: screen.app.sans
                 font.pixelSize: 38 * screen.u
                 color: screen.app.muted
@@ -317,7 +326,7 @@ Item {
                     color: "#bbbbbb"
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: sheet.open(null) }
+            MouseArea { anchors.fill: parent; onClicked: sheet.open(null, true) }
         }
 
         Item {

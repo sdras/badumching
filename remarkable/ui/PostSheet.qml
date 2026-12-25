@@ -14,10 +14,20 @@ Rectangle {
     property var chosen: []
     property int tagPage: 0
     property bool keys: true
+    property bool writing: false
+    property bool loading: false
+    property bool saving: false
+    property string error: ""
     readonly property bool locked: !!post && !!post.readOnly
     readonly property bool tooLong: entry.length > view.maxPost
-    readonly property bool changedElsewhere: !!post && !view.rows.some(r => r.id === post.id && r.date === post.date && r.text === post.text)
-    readonly property bool canSave: !changedElsewhere && !tooLong && (!!entry.text.trim() || (!!post && !post.text))
+    readonly property bool changedElsewhere: !!post && !view.rows.some(r => r.id === post.id && r.date === post.date && r.text === post.text && r.inkId === post.inkId)
+    readonly property bool copyInk: changedElsewhere && ink.points > 0 && ink.undoStack.length > 0
+    readonly property bool canSave: !loading && !saving && !ink.drawing && (!changedElsewhere || copyInk) && !tooLong &&
+        (ink.points > 0 || !!entry.text.trim() || (!!post && !post.text && !post.inkId))
+    readonly property string warning: error || (copyInk ? "Post changed elsewhere. Save your handwriting as a new draft." :
+        changedElsewhere ? "Post changed elsewhere. Reopen to see changes." :
+        tooLong ? "Over " + view.maxPost + " characters" : "")
+    enabled: !saving
     visible: false
     color: "white"
 
@@ -29,37 +39,88 @@ Rectangle {
     function stageLabel(key) {
         return key.charAt(0).toUpperCase() + key.slice(1);
     }
-    function open(row) {
+    function switchMode(usePen) {
+        writing = usePen;
+        keys = !writing && !locked;
+        entry.focus = keys;
+        if (keys)
+            entry.forceActiveFocus();
+    }
+    function open(row, usePen = false) {
         post = row;
         date = row ? row.date : view.tab === "day" ? view.date : "";
         title = date ? (row ? row.when : view.selected) : row ? stageLabel(row.stage) : view.tab === "idea" ? "New idea" : "New draft";
         stage = row ? row.stage : view.newStage;
         chosen = row ? row.platforms : [];
         tagPage = 0;
-        keys = !locked;
+        ink.reset([]);
+        error = "";
+        loading = !!row && !!row.inkId;
         keyboard.symbols = false;
         keyboard.shift = !row || !row.text;
         entry.text = row ? row.text : "";
         entry.cursorPosition = locked ? 0 : entry.length;
         visible = true;
-        if (!locked)
-            entry.forceActiveFocus();
+        switchMode(usePen || loading);
+        if (loading)
+            app.send("ink", { post: { listId: view.listId, date: date, id: row.id, inkId: row.inkId } });
     }
+
+    Connections {
+        target: sheet.app
+        function onInkReceived(page) {
+            if (!sheet.visible || !sheet.loading || page.id !== sheet.post.id || page.inkId !== sheet.post.inkId)
+                return;
+            if (!page.strokes) {
+                sheet.error = "Couldn’t load handwriting. Reopen the post.";
+                return;
+            }
+            ink.reset(page.strokes);
+            sheet.loading = false;
+        }
+        function onPostResult(saved) {
+            if (!sheet.saving)
+                return;
+            sheet.saving = false;
+            if (saved)
+                sheet.visible = false;
+            else
+                sheet.error = "Couldn’t save. Try again.";
+        }
+    }
+
     function save() {
         if (!canSave)
             return;
+        if (copyInk) {
+            // Preserve the remote post and give the writer a way to rescue unsaved pen work.
+            submit({ listId: view.listId, date: "", stage: "draft", platforms: chosen,
+                text: locked ? "" : entry.text, strokes: ink.strokes });
+            return;
+        }
         const edit = { listId: view.listId, date: date };
         if (post)
             edit.id = post.id;
         if (!post || stage !== post.stage)
             edit.stage = stage;
-        if (!locked && (!post || entry.text !== post.text))
+        if (!locked && entry.text.trim() !== (post ? post.text : ""))
             edit.text = entry.text;
+        if (ink.undoStack.length && (ink.points || (post && post.inkId))) {
+            edit.inkId = post ? post.inkId : "";
+            edit.strokes = ink.strokes;
+        }
         if (post ? chosen.join(",") !== post.platforms.join(",") : chosen.length)
             edit.platforms = chosen;
-        if (edit.stage || edit.platforms || edit.text)
-            app.send("post", { post: edit });
-        visible = false;
+        if (edit.stage || edit.platforms || edit.text !== undefined || edit.strokes)
+            submit(edit);
+        else
+            visible = false;
+    }
+
+    function submit(edit) {
+        saving = true;
+        error = "";
+        app.send("post", { post: edit, confirmSave: true });
     }
 
     MouseArea { anchors.fill: parent }
@@ -85,7 +146,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: sheet.pad
         y: cancel.y
-        label: sheet.post ? "Save" : "Add"
+        label: sheet.copyInk ? "New draft" : sheet.post ? "Save" : "Add"
         enabled: sheet.canSave
         boxed: true
         strong: true
@@ -95,6 +156,7 @@ Rectangle {
 
     Item {
         id: paper
+        visible: !sheet.writing
         x: sheet.pad
         y: 190 * sheet.u
         width: parent.width - 2 * x
@@ -142,18 +204,59 @@ Rectangle {
         }
     }
 
+    InkPad {
+        id: ink
+        x: paper.x
+        y: paper.y
+        width: paper.width
+        spec: sheet.view.ink
+        visible: sheet.writing && !sheet.loading
+    }
+    Text {
+        visible: sheet.writing
+        x: sheet.pad
+        y: ink.y + ink.height + 20 * sheet.u
+        text: sheet.warning || (sheet.loading ? "Loading handwriting…" :
+            ink.full ? "Page full. Erase a stroke or save this page." :
+            ink.erasing ? "Touch a stroke to erase it." :
+            entry.length ? "Your typing and handwriting will be saved together." :
+            "Write with your pen. You can transcribe this later in the web app.")
+        color: sheet.warning || ink.full ? sheet.app.ink : sheet.app.muted
+        font.family: sheet.app.sans
+        font.pixelSize: 32 * sheet.u
+    }
+    Row {
+        visible: sheet.writing
+        enabled: !sheet.loading && !ink.drawing
+        x: sheet.pad
+        y: tools.y
+        spacing: 20 * sheet.u
+        Tap { app: sheet.app; width: 260 * sheet.u; label: "Pen"; boxed: true; strong: !ink.erasing; onTapped: ink.erasing = false }
+        Tap { app: sheet.app; width: 260 * sheet.u; label: "Eraser"; boxed: true; strong: ink.erasing; onTapped: ink.erasing = true }
+        Tap { app: sheet.app; width: 260 * sheet.u; label: "Undo"; enabled: ink.undoStack.length > 0; onTapped: ink.undo() }
+        Tap { app: sheet.app; width: 260 * sheet.u; label: "Redo"; enabled: ink.redoStack.length > 0; onTapped: ink.redo() }
+        Tap { app: sheet.app; width: 372 * sheet.u; label: sheet.locked ? "View text" : "Keyboard"; boxed: true; onTapped: sheet.switchMode(false) }
+    }
     Item {
         id: tools
+        visible: !sheet.writing
         x: sheet.pad
         width: paper.width
         height: 100 * sheet.u
         y: options.y - height - 12 * sheet.u
+        Tap {
+            id: handwrite
+            app: sheet.app
+            boxed: true
+            label: ink.points ? "Handwriting" : "Handwrite"
+            onTapped: sheet.switchMode(true)
+        }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 740 * sheet.u
-            text: sheet.changedElsewhere ? "Post changed elsewhere. Reopen to see changes." :
-                sheet.locked ? sheet.post.readOnly : sheet.tooLong ? "Over " + sheet.view.maxPost + " characters" :
-                entry.length + (entry.length === 1 ? " character" : " characters")
+            x: handwrite.width + 28 * sheet.u
+            width: (paper.pages > 1 ? 560 : 1080) * sheet.u - x
+            text: sheet.warning || (sheet.locked ? sheet.post.readOnly :
+                entry.length + (entry.length === 1 ? " character" : " characters"))
             color: sheet.tooLong || sheet.changedElsewhere ? sheet.app.ink : sheet.app.muted
             wrapMode: Text.Wrap
             font.family: sheet.app.sans

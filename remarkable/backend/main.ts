@@ -12,11 +12,13 @@ import { AppLoadSocket, FRONTEND_CONNECTED } from './appload'
 import { ServerClock, authProblem, connect, onRemoteSave, plannerRow, signInWith, storedUser } from './cloud'
 import { giveUpTurn, loadConfig, plannerDisk, sessionStore, takeTurn } from './files'
 import { addTodo, moveToDay, setDone, weekView } from './planner'
-import { editPost, socialView, type PostEdit, type SocialCursor } from './social'
+import { editPost, readInk, socialView, type PostEdit, type SocialCursor } from './social'
 import { TabletSync } from './sync'
 
 const FROM_SCREEN = 1
 const TO_SCREEN = 101
+const INK_PAGE = 102
+const POST_RESULT = 103
 const CHECK_EVERY = 30_000
 /** How long closing the app waits for the last changes to go up. They are on disk either way. */
 const FLUSH_LIMIT = 8_000
@@ -81,6 +83,7 @@ async function serve(path: string) {
     done?: boolean
     calendar?: SocialCursor
     post?: PostEdit
+    confirmSave?: boolean
   }) => {
     const day = DAY_KEYS.includes(m.day as DayKey) ? (m.day as DayKey) : null
     if (m.op === 'toggle' && m.id) sync?.edit((d) => setDone(d, m.id!, !!m.done))
@@ -89,15 +92,31 @@ async function serve(path: string) {
     else if (m.op === 'social' || m.op === 'week') {
       calendar = m.op === 'social' ? m.calendar ?? null : null
       draw()
-    } else if (m.op === 'post' && m.post && calendar && m.post.listId === calendar.listId) {
+    } else if (m.op === 'ink' && m.post) {
+      const { id, inkId } = m.post
+      const strokes = sync?.local && m.post.listId === calendar?.listId ? readInk(sync.local, m.post) : null
+      socket.send(INK_PAGE, JSON.stringify({ id, inkId, strokes }))
+    } else if (m.op === 'post' && m.post) {
       const post = m.post
-      sync?.edit((d) => {
-        const next = editPost(d, post, randomUUID())
-        // Show the destination in the same redraw as the edit, even on a crowded day.
-        const destination = post.to ?? (!post.id ? post.date : '')
-        if (next !== d && destination && calendar) calendar = { ...calendar, date: destination, tab: 'day', page: 'last' }
-        return next
-      })
+      let saved = false
+      try {
+        if (calendar && post.listId === calendar.listId) {
+          sync?.edit((d) => {
+            const next = editPost(d, post, randomUUID())
+            saved = next !== d
+            // Show the destination in the same redraw as the edit, even on a crowded day.
+            const destination = post.to ?? (!post.id ? post.date : '')
+            if (saved && destination && calendar) calendar = { ...calendar, date: destination, tab: 'day', page: 'last' }
+            return next
+          })
+        }
+      } catch (e) {
+        saved = false
+        throw e
+      } finally {
+        // TabletSync writes to disk synchronously. Keep the sheet open on failure.
+        if (m.confirmSave) socket.send(POST_RESULT, JSON.stringify(saved))
+      }
     } else if (m.op === 'sync') void sync?.check()
     else if (client && (m.op === 'send-code' || m.op === 'sign-in')) {
       note = m.op === 'sign-in' ? 'Signing in…' : 'Sending…'

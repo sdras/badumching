@@ -9,6 +9,8 @@ Rectangle {
     color: "white"
 
     signal close
+    signal inkReceived(var page)
+    signal postResult(bool saved)
     function unloading() {
         // Ends the backend too; it sends anything still waiting before it exits.
         endpoint.terminate();
@@ -49,6 +51,10 @@ Rectangle {
         onMessageReceived: (type, contents) => {
             if (type === 101)
                 root.latest = JSON.parse(contents);
+            else if (type === 102)
+                root.inkReceived(JSON.parse(contents));
+            else if (type === 103)
+                root.postResult(JSON.parse(contents));
         }
     }
 

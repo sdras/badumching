@@ -13,6 +13,8 @@ export interface Block {
   type: BlockType
   /** Inline HTML from the editor (bold/italic/strike/underline/code/link/color). */
   text: string
+  /** Handwriting attached to a social post, independent of its editable text. */
+  ink?: import('./ink').Ink
   /** To-dos only. */
   done?: boolean
   /** Toggles only. */
@@ -224,7 +226,7 @@ export interface Settings {
   /** True → no cover banner at all (the image, if any, is kept for later). */
   coverHidden?: boolean
   calendar?: CalendarConfig
-  /** Anthropic API key for screenshot imports; stored locally only. */
+  /** Anthropic API key for screenshot imports and handwriting transcription; stored locally only. */
   anthropicKey?: string
   /** Unsplash access key for cover search; stored locally only. */
   unsplashKey?: string

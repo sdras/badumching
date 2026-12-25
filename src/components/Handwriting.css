@@ -1,0 +1,44 @@
+.block-text[data-handwritten]:empty:not(:focus)::before {
+  content: 'Handwritten post';
+  color: var(--muted);
+  font-style: italic;
+}
+
+.handwriting {
+  margin-top: 22px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.handwriting svg {
+  display: block;
+  width: 100%;
+  margin: 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.handwriting .text-field {
+  display: block;
+  margin: 5px 0 10px;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px;
+}
+
+.handwriting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.handwriting-actions span {
+  color: var(--muted);
+  flex: 1 1 220px;
+}
+
+.handwriting-actions button:disabled { opacity: 0.55; cursor: default; }
+.handwriting [role='status']:not(:empty) { margin-top: 8px; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppData, Block, List } from '../../src/types'
 import { emptyWeek } from '../../src/week'
 import { weekView } from './planner'
-import { editPost, socialView } from './social'
+import { editPost, readInk, socialView } from './social'
 
 const now = new Date(2026, 11, 25, 10)
 const date = '2026-12-25'
@@ -124,6 +124,41 @@ describe('Social on the tablet', () => {
     }
     expect(v.rows[2].text).toHaveLength(v.maxPost)
     expect(editPost(d, { ...patch, id: item.id, text: 'x'.repeat(v.maxPost + 1) }, '')).toBe(d)
+  })
+
+  it('saves ink alone, loads only the requested revision and keeps it attached through edits and moves', () => {
+    const strokes = [[0, 10, 40, 90], [100, 120]]
+    const d = editPost(doc(), { listId, date: '', stage: 'draft', strokes }, 'p')
+    const draft = d.lists[1].items[0]
+    expect(draft).toMatchObject({ text: '', ink: { id: 'p', strokes } })
+    const row = socialView(d, now, { listId, tab: 'draft' })!.rows[0]
+    expect(row).toMatchObject({ text: '', inkId: 'p' })
+    expect(JSON.stringify(row)).not.toContain('strokes')
+    const request = { listId, date: '', id: row.id, inkId: row.inkId }
+    expect(readInk(d, request)).toEqual(strokes)
+    const placed = editPost(d, { ...request, to: date }, '')
+    expect(readInk(placed, request)).toBeNull()
+    expect(socialView(placed, now, { listId })!.days[4].posts[0].text).toBe('Handwritten post')
+    const revised = editPost(placed, { ...request, date, text: 'Headline', platforms: ['x'], stage: 'scheduled' }, '')
+    expect(readInk(revised, { ...request, date })).toEqual(strokes)
+    const again = editPost(revised, { ...request, date, text: '' }, '')
+    expect(again.lists[1].schedule?.[date][0]).toMatchObject({ text: '', ink: draft.ink, fields: { status: 'scheduled', platforms: 'x' } })
+  })
+
+  it('allows ink on formatted posts and rejects stale, invalid and destructive edits', () => {
+    const original = { ...post('p'), children: [post('note')], ink: { id: 'a', strokes: [[4, 5]] } }
+    const d = doc({ items: [original] })
+    const request = { listId, date: '', id: 'p', inkId: 'a' }
+    const strokes = [[4, 5], [0, 50, 20, 10]]
+    const wrote = editPost(d, { ...request, strokes }, 'b')
+    expect(wrote.lists[1].items[0]).toEqual({ ...original, ink: { id: 'b', strokes } })
+    expect(readInk(wrote, request)).toBeNull()
+    expect(editPost(wrote, { ...request, strokes: [] }, 'c')).toBe(wrote)
+    expect(editPost(d, { ...request, strokes: [[40]], stage: 'draft' }, 'b')).toBe(d)
+    expect(editPost(d, { ...request, strokes: [] }, 'b').lists[1].items[0]).not.toHaveProperty('ink')
+    const inkOnly = doc({ items: [{ ...original, text: '' }] })
+    expect(editPost(inkOnly, { ...request, strokes: [] }, 'b')).toBe(inkOnly)
+    expect(editPost(d, { listId, date, stage: 'draft', strokes: [] }, 'new')).toBe(d)
   })
 
   it('adds plain text, checks platforms and leaves stale, invalid or unchanged edits alone', () => {

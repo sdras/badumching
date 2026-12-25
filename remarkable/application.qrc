@@ -6,6 +6,7 @@
         <file>ui/SocialDay.qml</file>
         <file>ui/PostMark.qml</file>
         <file>ui/PostSheet.qml</file>
+        <file>ui/InkPad.qml</file>
         <file>ui/DayCard.qml</file>
         <file>ui/DayScreen.qml</file>
         <file>ui/SignInScreen.qml</file>
