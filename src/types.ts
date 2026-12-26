@@ -13,7 +13,7 @@ export interface Block {
   type: BlockType
   /** Inline HTML from the editor (bold/italic/strike/underline/code/link/color). */
   text: string
-  /** Handwriting attached to a social post, independent of its editable text. */
+  /** Handwriting attached to a block, independent of its editable text. */
   ink?: import('./ink').Ink
   /** To-dos only. */
   done?: boolean

@@ -35,8 +35,8 @@ Item {
         app: screen.app
         x: screen.pad - 28 * screen.u
         y: 24 * screen.u
-        label: "← Week"
-        onTapped: app.send("week")
+        label: app.latest.fromPages ? "← Pages" : "← Week"
+        onTapped: app.send("back")
     }
     Tap {
         app: screen.app
@@ -310,8 +310,8 @@ Item {
             Text {
                 x: 4 * screen.u
                 y: 38 * screen.u
-                text: screen.view.tab === "idea" ? "Tap to handwrite an idea…" : screen.view.tab === "draft" ?
-                    "Tap to handwrite a draft…" : "Tap to handwrite a post for " + screen.view.selected + "…"
+                text: screen.view.tab === "idea" ? "Write an idea here…" : screen.view.tab === "draft" ?
+                    "Write a draft here…" : "Write a post for " + screen.view.selected + "…"
                 font.family: screen.app.sans
                 font.pixelSize: 38 * screen.u
                 color: screen.app.muted
@@ -326,7 +326,27 @@ Item {
                     color: "#bbbbbb"
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: sheet.open(null, true) }
+            // If the first gesture is writing rather than a tap, keep that stroke.
+            PenInput {
+                allowTouch: screen.app.touchInk
+                property var path: []
+                onBegin: (px, py) => {
+                    path = [];
+                    capture(px, py);
+                }
+                onExtend: (px, py) => capture(px, py)
+                function capture(px, py) {
+                    const spec = screen.view.ink;
+                    const x = Math.round(px * spec.size / width);
+                    const y = Math.round(py * spec.size / width);
+                    if (x < 0 || y < 0 || x > spec.size || y > spec.size || path.length >= spec.maxPoints * 2)
+                        return;
+                    if (!path.length || x !== path[path.length - 2] || y !== path[path.length - 1])
+                        path.push(x, y);
+                }
+                onFinish: sheet.startWriting(path)
+                onClicked: if (!sheet.visible) sheet.open(null, true)
+            }
         }
 
         Item {

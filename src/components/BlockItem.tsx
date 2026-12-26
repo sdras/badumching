@@ -12,6 +12,8 @@ import {
 import { WEEKDAYS, goalMarkerOf, type Align, type Block, type BlockType, type RoutineDay } from '../types'
 import { GOAL_COLORS, newBlock, sameLoc, useStore, type Loc } from '../store'
 import { goalHue, goals as goalsOf, goalStats, isGoalsList, readout, type Goal } from '../goals'
+import { Handwriting } from './Handwriting'
+import { appendTranscript } from '../ink'
 import { asOneBlock } from '../paste'
 
 /**
@@ -816,7 +818,7 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
 
     if (e.key === 'Backspace' && !e.metaKey && !e.altKey && !e.ctrlKey) {
       if (plain === '' && block.ink) {
-        // An ink-only post still has content. Leave deletion to the explicit remove action.
+        // An ink-only block still has content. Leave deletion to the explicit remove action.
         e.preventDefault()
         return
       }
@@ -967,7 +969,7 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
       ref={editorRef}
       className={'block-text ' + block.type + (block.type === 'image' ? ' caption' : '') + alignClass}
       style={block.type === 'goal' ? ({ '--goal': goalHue(block) } as CSSProperties) : undefined}
-      data-handwritten={block.ink ? '' : undefined}
+      data-handwritten={block.ink ? (social ? 'Handwritten post' : 'Handwritten note') : undefined}
       contentEditable={!readOnly}
       suppressContentEditableWarning
       onInput={onInput}
@@ -1367,6 +1369,18 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
           </div>
         )}
       </div>
+      {block.ink && !social && !(hideChildren && loc?.kind === 'column') && (
+        <details className="block-handwriting" onKeyDown={(e) => e.stopPropagation()}>
+          <summary>Handwriting</summary>
+          <Handwriting
+            noun="note"
+            key={block.ink.id}
+            ink={block.ink}
+            hasText={!!plainText(block.text).trim()}
+            onApply={loc ? (text) => updateBlock(loc, block.id, { text: appendTranscript(block.text, text) }, parentId) : undefined}
+          />
+        </details>
+      )}
       {footer}
       {block.type === 'goal' && loc && !block.collapsed && <GoalBody block={block} />}
       {!hideChildren &&

@@ -11,6 +11,8 @@ Rectangle {
     signal close
     signal inkReceived(var page)
     signal postResult(bool saved)
+    signal pageForm(var form)
+    signal pageResult(string error)
     function unloading() {
         // Ends the backend too; it sends anything still waiting before it exits.
         endpoint.terminate();
@@ -19,8 +21,11 @@ Rectangle {
     property var latest: null
     // The day opened full screen, by key; empty shows the week.
     property string openDay: ""
+    // An opt-in for tablets whose pen arrives as touch. Reset on the next app launch.
+    property bool touchInk: false
     readonly property var week: latest && latest.week ? latest.week : null
     readonly property var social: latest && latest.social ? latest.social : null
+    readonly property var page: latest && latest.page ? latest.page : null
     readonly property var day: {
         if (!week || !openDay)
             return null;
@@ -35,7 +40,7 @@ Rectangle {
     readonly property real u: width / 1620
     readonly property color ink: "black"
     readonly property color muted: "#555555"
-    readonly property color accent: week ? week.accent : social ? social.accent : "#5b5bd6"
+    readonly property color accent: week ? week.accent : social ? social.accent : page ? page.accent : "#5b5bd6"
     readonly property string sans: hanken.name
     readonly property string display: gabarito.name
     readonly property string serif: caslon.name
@@ -55,6 +60,10 @@ Rectangle {
                 root.inkReceived(JSON.parse(contents));
             else if (type === 103)
                 root.postResult(JSON.parse(contents));
+            else if (type === 104)
+                root.pageForm(JSON.parse(contents));
+            else if (type === 105)
+                root.pageResult(JSON.parse(contents).error);
         }
     }
 
@@ -76,9 +85,15 @@ Rectangle {
         sourceComponent: SocialScreen { app: root }
     }
 
+    Loader {
+        anchors.fill: parent
+        active: root.page !== null
+        sourceComponent: PageScreen { app: root }
+    }
+
     SignInScreen {
         anchors.fill: parent
         app: root
-        visible: root.week === null && root.social === null
+        visible: root.week === null && root.social === null && root.page === null
     }
 }

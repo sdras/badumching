@@ -9,7 +9,6 @@ import type {
   CardFieldType,
   GanttTask,
   JournalEntry,
-  Folder,
   GoalMarker,
   List,
   Look,
@@ -25,8 +24,10 @@ import { storage } from './storage'
 import { earlyRollover, emptyWeek, orderDays, parseISODate, rolloverIfNeeded, stampRoutines, toISODate, trimRoutine, weekStart } from './week'
 import { meetingMinutes } from './capacity'
 import { textLength } from './text'
-import { settleDone } from './order'
+import { settleDone, sidebarOrder } from './order'
 import { PLATFORMS_FIELD, STATUS_FIELD } from './social'
+
+export { sidebarOrder }
 
 /** A button on a notice, e.g. reloading into a new version. */
 export interface NoticeAction {
@@ -300,30 +301,6 @@ function containerBlocks(data: AppData, loc: Loc, parentId?: string): Block[] {
     return null
   }
   return find(top) ?? []
-}
-
-/** Pages sitting in a folder that exists. */
-const inFolder = (l: List, folders: Folder[]) => !!l.folderId && folders.some((f) => f.id === l.folderId)
-
-/**
- * The sidebar's top-level rows, in order: page and folder ids from `order` that still exist, then
- * anything newer (pages first, then folders).
- */
-export function sidebarOrder(data: Pick<AppData, 'lists' | 'folders' | 'order'>): string[] {
-  const pages = data.lists.filter((l) => !inFolder(l, data.folders)).map((l) => l.id)
-  // Archive folders have a section of their own, under the pages.
-  const folders = data.folders.filter((f) => !f.archive).map((f) => f.id)
-  const known = new Set([...pages, ...folders])
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const id of data.order ?? []) {
-    if (known.has(id) && !seen.has(id)) {
-      seen.add(id)
-      out.push(id)
-    }
-  }
-  for (const id of [...pages, ...folders]) if (!seen.has(id)) out.push(id)
-  return out
 }
 
 /** Ids from a container's top level down to the block, or null when it isn't there. */
@@ -829,6 +806,8 @@ export const useStore = create<Store>((set, get) => {
       if (i <= 0) return
       const prev = blocks[i - 1]
       const cur = blocks[i]
+      // A text merge removes the second block and would silently discard its pen strokes.
+      if (cur.ink) return
       const at = textLength(prev.text)
       editBlocks(loc, parentId, (all) =>
         all.flatMap((b) => {

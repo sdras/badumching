@@ -39,6 +39,14 @@ Item {
         label: "← Week"
         onTapped: screen.app.openDay = ""
     }
+    Tap {
+        app: screen.app
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: back.y
+        label: "Edit"
+        boxed: true
+        onTapped: screen.app.send("pages", { day: screen.day.key })
+    }
     Text {
         anchors.right: parent.right
         anchors.rightMargin: screen.pad

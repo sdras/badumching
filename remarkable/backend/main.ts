@@ -13,12 +13,16 @@ import { ServerClock, authProblem, connect, onRemoteSave, plannerRow, signInWith
 import { giveUpTurn, loadConfig, plannerDisk, sessionStore, takeTurn } from './files'
 import { addTodo, moveToDay, setDone, weekView } from './planner'
 import { editPost, readInk, socialView, type PostEdit, type SocialCursor } from './social'
+import { pageBook, PageSession } from './pages'
+import type { Submission } from './pageBook'
 import { TabletSync } from './sync'
 
 const FROM_SCREEN = 1
 const TO_SCREEN = 101
 const INK_PAGE = 102
 const POST_RESULT = 103
+const PAGE_FORM = 104
+const PAGE_RESULT = 105
 const CHECK_EVERY = 30_000
 /** How long closing the app waits for the last changes to go up. They are on disk either way. */
 const FLUSH_LIMIT = 8_000
@@ -46,6 +50,7 @@ async function serve(path: string) {
   let note = ''
   let codeSent = false
   let calendar: SocialCursor | null = null
+  const pages = new PageSession()
 
   const draw = () => {
     if (!ready) return
@@ -53,10 +58,11 @@ async function serve(path: string) {
     const doc = sync?.local
     const social = doc && calendar ? socialView(doc, now, calendar) : null
     if (!social) calendar = null
-    const week = doc && !social ? weekView(doc, now) : null
-    const screen = !config ? 'setup' : !userId ? 'sign-in' : social ? 'social' : 'week'
+    const page = doc && !social ? pages.view(doc, now) : null
+    const week = doc && !social && !page ? weekView(doc, now) : null
+    const screen = !config ? 'setup' : !userId ? 'sign-in' : social ? 'social' : pages.current ? 'pages' : 'week'
     const status = !sync ? '' : sync.pending ? (sync.state === 'error' ? 'Saved here, not sent yet' : 'Sending…') : sync.state === 'error' ? 'Offline' : sync.state === 'syncing' ? 'Checking…' : 'Up to date'
-    socket.send(TO_SCREEN, JSON.stringify({ screen, email: config?.email ?? '', codeSent, note: note || sync?.error || '', status, week, social }))
+    socket.send(TO_SCREEN, JSON.stringify({ screen, email: config?.email ?? '', codeSent, note: note || sync?.error || '', status, week, social, page, fromPages: !!pages.current }))
   }
 
   const setUser = (id: string | null) => {
@@ -65,6 +71,8 @@ async function serve(path: string) {
     if (live) void client!.removeChannel(live)
     live = null
     userId = id
+    if (id) pages.open()
+    else pages.close()
     calendar = null
     sync = id ? new TabletSync(plannerRow(client!, id), plannerDisk(id), clock, draw) : null
     if (id) {
@@ -84,12 +92,40 @@ async function serve(path: string) {
     calendar?: SocialCursor
     post?: PostEdit
     confirmSave?: boolean
+    answer?: Submission
   }) => {
     const day = DAY_KEYS.includes(m.day as DayKey) ? (m.day as DayKey) : null
     if (m.op === 'toggle' && m.id) sync?.edit((d) => setDone(d, m.id!, !!m.done))
     else if (m.op === 'move' && m.id && day) sync?.edit((d) => moveToDay(d, m.id!, day))
     else if (m.op === 'add' && day && m.text) sync?.edit((d) => addTodo(d, day, m.text!, randomUUID()))
-    else if (m.op === 'social' || m.op === 'week') {
+    else if (m.op === 'pages' || m.op === 'back') {
+      if (m.op === 'pages') pages.open(day && sync?.local ? { area: 'week', week: sync.local.week.id, day } : {})
+      else if (!calendar) pages.back()
+      calendar = null
+      draw()
+    } else if (m.op === 'pageAction' && m.id && !calendar && pages.current && sync?.local) {
+      const doc = sync.local
+      const book = pageBook(doc, pages.current, new Date(clock.now()))
+      const form = !m.answer && book.form(m.id)
+      if (form) {
+        socket.send(PAGE_FORM, JSON.stringify(form))
+        return
+      }
+      try {
+        const result = book.submit(m.id, m.answer)
+        if (!result.error) {
+          if (result.data) sync.edit(() => result.data!)
+          pages.follow(result)
+          if (result.social) calendar = { listId: result.social }
+        }
+        socket.send(PAGE_RESULT, JSON.stringify({ error: result.error || '' }))
+        draw()
+      } catch (e) {
+        socket.send(PAGE_RESULT, JSON.stringify({ error: 'Save failed. Your editor is still open.' }))
+        throw e
+      }
+    } else if (m.op === 'social' || m.op === 'week') {
+      if (m.op === 'week') pages.close()
       calendar = m.op === 'social' ? m.calendar ?? null : null
       draw()
     } else if (m.op === 'ink' && m.post) {
@@ -154,7 +190,7 @@ async function serve(path: string) {
 
   await takeTurn()
   if (client) {
-    // Straight to the week on disk: offline, supabase-js can take half a minute to say who is signed in.
+    // Open Pages from the planner on disk: offline, supabase-js can take half a minute to say who is signed in.
     setUser(storedUser(sessionStore))
     // Deferred a tick, as supabase-js asks, so the callback never blocks the auth client.
     client.auth.onAuthStateChange((_event, session) => setTimeout(() => setUser(session?.user.id ?? storedUser(sessionStore)), 0))

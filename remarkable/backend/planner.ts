@@ -131,7 +131,7 @@ function itemsOf(blocks: Block[], hideTimes: boolean): ItemView[] {
     let n = 0
     for (const b of list) {
       n = b.type === 'number' ? n + 1 : 0
-      const own = plainText(hideTimes && b.eventId ? b.text.replace(MEETING_TIME, '') : b.text).slice(0, MAX_TEXT)
+      const own = plainText(hideTimes && b.eventId ? b.text.replace(MEETING_TIME, '') : b.text).slice(0, MAX_TEXT) || (b.ink ? 'Handwritten note' : '')
       const text =
         b.type === 'bullet' ? `•  ${own}`
         : b.type === 'number' ? `${n}.  ${own}`

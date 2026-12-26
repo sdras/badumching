@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppData, Block, DayKey } from '../../src/types'
 import { onRemoteSave, plannerRow } from './cloud'
 import { addTodo, moveToDay, setDone } from './planner'
+import { appendTranscript } from '../../src/ink'
+import { pageBook } from './pages'
 import { editPost, readInk, socialView } from './social'
 import { TabletSync, type Clock, type Saved } from './sync'
 
@@ -181,6 +183,36 @@ describe('a tablet beside the web app', () => {
     w.store().updateBlock({ kind: 'schedule', listId, date }, idea.id, { text: 'New time<br>See you at two.' })
     await settle()
     expect(socialView(sync.local!, new Date(), { listId, date })?.rows[0].text).toBe('New time\nSee you at two.')
+  })
+
+  it('syncs a handwritten document block and keeps the pen strokes after a web edit', async () => {
+    const w = await web()
+    const listId = 'notes'
+    w.edit(d => ({ ...d, lists: [...d.lists, { id: listId, name: 'Notes', kind: 'doc', items: [] }] }))
+    await settle()
+    const { sync } = tablet()
+    await settle()
+    const strokes = [[36, 28, 95, 32]]
+    sync.edit(d => {
+      const page = pageBook(d, { list: listId }, new Date())
+      return page.submit(page.view().actions[1].key, { text: '', strokes }).data!
+    })
+    await settle()
+    const block = w.doc().lists.find(l => l.id === listId)!.items[0]
+    expect(block.ink?.strokes).toEqual(strokes)
+    const text = appendTranscript(block.text, 'Sketch & plan\nNext line')
+    w.store().updateBlock({ kind: 'list', listId }, block.id, { text })
+    await settle()
+    expect(sync.local!.lists.find(l => l.id === listId)!.items[0]).toEqual({ ...block, text })
+    sync.edit(d => {
+      const page = pageBook(d, { list: listId }, new Date())
+      const key = page.view().rows[0].key
+      const form = page.form(key)!
+      expect(form.text).toBe('Sketch & plan\nNext line')
+      return page.submit(key, { text: form.text + ' edited' }).data!
+    })
+    await settle()
+    expect(w.doc().lists.find(l => l.id === listId)!.items[0]).toEqual({ ...block, text: text + ' edited' })
   })
 
   it('reopens offline handwriting from disk and merges new strokes with a web transcription', async () => {

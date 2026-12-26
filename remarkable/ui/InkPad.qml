@@ -8,16 +8,26 @@ Item {
     property var strokes: []
     property var undoStack: []
     property var redoStack: []
+    property bool historyClipped: false
+    readonly property bool modified: historyClipped || undoStack.length > 0
     property bool erasing: false
     property int points: 0
     readonly property bool full: points >= spec.maxPoints || strokes.length >= spec.maxStrokes
-    readonly property bool drawing: pen.active
-    readonly property real scaleFactor: width / spec.size
+    readonly property bool drawing: pen.tracking
+    property bool allowTouch: false
+    // Completed ink is independent of the renderer. Repaint all tiles only
+    // on a full replay (erase, undo, redo, resize or open).
+    function repaint() {
+        for (let i = 0; i < tiles.count; ++i)
+            tiles.itemAt(i).redraw();
+    }
+    readonly property real scaleFactor: width / (spec.size || 1500)
     height: width
     clip: true
 
     function reset(page) {
         erasing = false;
+        historyClipped = false;
         undoStack = [];
         redoStack = [];
         restore(page);
@@ -25,7 +35,7 @@ Item {
     function restore(page) {
         strokes = page;
         points = page.reduce((n, line) => n + line.length / 2, 0);
-        canvas.redraw();
+        repaint();
     }
     function undo() {
         redoStack = redoStack.concat([strokes]);
@@ -38,6 +48,8 @@ Item {
         redoStack = redoStack.slice(0, -1);
     }
     function remember() {
+        if (undoStack.length === 40)
+            historyClipped = true;
         undoStack = undoStack.slice(-39).concat([strokes]);
         redoStack = [];
     }
@@ -66,68 +78,87 @@ Item {
         }
     }
 
-    Canvas {
-        id: canvas
-        anchors.fill: parent
-        // Continue from the last painted point between frames. Replay the page
-        // only when existing lines change or the drawing surface is recreated.
-        property int lastLine: -1
-        property int offset: 0
-        function redraw() {
-            lastLine = -1;
-            requestPaint();
-        }
-        onAvailableChanged: if (available) redraw()
-        onVisibleChanged: if (visible) redraw()
-        onWidthChanged: redraw()
-        onPaint: {
-            const ctx = getContext("2d");
-            if (lastLine < 0) {
-                ctx.clearRect(0, 0, width, height);
-                offset = 0;
+    // A single full-page Canvas uploads a tablet-sized image on every move.
+    // Only invalidate the small tiles under the tip, never the surrounding UI.
+    readonly property real tileSize: Math.ceil(width / 5)
+    function dirty(x, y, x2, y2) {
+        const t = tileSize / scaleFactor;
+        const r = spec.width;
+        for (let row = Math.max(0, Math.floor((Math.min(y, y2) - r) / t)); row <= Math.min(4, Math.floor((Math.max(y, y2) + r) / t)); ++row)
+            for (let col = Math.max(0, Math.floor((Math.min(x, x2) - r) / t)); col <= Math.min(4, Math.floor((Math.max(x, x2) + r) / t)); ++col)
+                tiles.itemAt(row * 5 + col).requestPaint();
+    }
+    Repeater {
+        id: tiles
+        model: 25
+        Canvas {
+            required property int index
+            x: index % 5 * pad.tileSize
+            y: Math.floor(index / 5) * pad.tileSize
+            width: pad.tileSize
+            height: width
+            property int lastLine: -1
+            property int offset: 0
+            function redraw() {
+                lastLine = -1;
+                requestPaint();
             }
-            ctx.save();
-            ctx.scale(pad.scaleFactor, pad.scaleFactor);
-            ctx.lineWidth = pad.spec.width;
-            ctx.strokeStyle = "black";
-            ctx.lineCap = "round";
-            ctx.lineJoin = "round";
-            for (let n = Math.max(0, lastLine); n < pad.strokes.length; ++n) {
-                const line = pad.strokes[n];
-                const start = n === lastLine ? offset : 0;
-                if (start === line.length)
-                    continue;
-                ctx.beginPath();
-                const from = Math.max(0, start - 2);
-                ctx.moveTo(line[from], line[from + 1]);
-                if (line.length === 2)
-                    ctx.lineTo(line[0] + 0.01, line[1]);
-                for (let i = from + 2; i < line.length; i += 2)
-                    ctx.lineTo(line[i], line[i + 1]);
-                ctx.stroke();
-                lastLine = n;
-                offset = line.length;
+            onAvailableChanged: if (available) redraw()
+            onVisibleChanged: if (visible) redraw()
+            onWidthChanged: redraw()
+            onPaint: {
+                const ctx = getContext("2d");
+                if (!ctx)
+                    return;
+                if (lastLine < 0)
+                    ctx.clearRect(0, 0, width, height);
+                ctx.save();
+                ctx.translate(-x, -y);
+                ctx.scale(pad.scaleFactor, pad.scaleFactor);
+                ctx.lineWidth = pad.spec.width;
+                ctx.strokeStyle = "black";
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                for (let n = Math.max(0, lastLine); n < pad.strokes.length; ++n) {
+                    const line = pad.strokes[n];
+                    const start = n === lastLine ? offset : 0;
+                    if (start === line.length)
+                        continue;
+                    const from = Math.max(0, start - 2);
+                    ctx.beginPath();
+                    ctx.moveTo(line[from], line[from + 1]);
+                    if (line.length === 2)
+                        ctx.lineTo(line[0] + 0.1, line[1]);
+                    for (let i = from + 2; i < line.length; i += 2)
+                        ctx.lineTo(line[i], line[i + 1]);
+                    ctx.stroke();
+                    lastLine = n;
+                    offset = line.length;
+                }
+                ctx.restore();
             }
-            ctx.restore();
         }
     }
 
-    PointHandler {
-        id: pen
-        target: null
-        // AppLoad also delivers mouse-compatible pen events. Leave touch for controls.
-        acceptedDevices: PointerDevice.Stylus | PointerDevice.Mouse
-        property bool started: false
-        onActiveChanged: {
-            started = false;
-            if (active)
-                sample();
+    function firstStroke(line) {
+        if (line.length >= 4) {
+            remember();
+            restore([line]);
         }
-        onPointChanged: if (active) sample()
+    }
 
-        function sample() {
-            const x = Math.round(point.position.x / pad.scaleFactor);
-            const y = Math.round(point.position.y / pad.scaleFactor);
+    PenInput {
+        id: pen
+        allowTouch: pad.allowTouch
+        property bool started: false
+        onBegin: (px, py) => {
+            started = false;
+            sample(px, py);
+        }
+        onExtend: (px, py) => sample(px, py)
+        function sample(px, py) {
+            const x = Math.round(px / pad.scaleFactor);
+            const y = Math.round(py / pad.scaleFactor);
             if (x < 0 || x > pad.spec.size || y < 0 || y > pad.spec.size) {
                 started = false;
                 return;
@@ -147,15 +178,16 @@ Item {
                     return;
                 pad.remember();
                 pad.strokes = pad.strokes.concat([[x, y]]);
+                pad.dirty(x, y, x, y);
                 started = true;
             } else {
                 const line = pad.strokes[pad.strokes.length - 1];
                 if (pad.points >= pad.spec.maxPoints || (line[line.length - 2] === x && line[line.length - 1] === y))
                     return;
+                pad.dirty(line[line.length - 2], line[line.length - 1], x, y);
                 line.push(x, y);
             }
             ++pad.points;
-            canvas.requestPaint();
         }
     }
 }

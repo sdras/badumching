@@ -1,5 +1,5 @@
 .block-text[data-handwritten]:empty:not(:focus)::before {
-  content: 'Handwritten post';
+  content: attr(data-handwritten);
   color: var(--muted);
   font-style: italic;
 }
@@ -42,3 +42,16 @@
 
 .handwriting-actions button:disabled { opacity: 0.55; cursor: default; }
 .handwriting [role='status']:not(:empty) { margin-top: 8px; }
+
+.block-handwriting {
+  margin: 4px 0 12px 1.5em;
+  max-width: 640px;
+  font-size: 14px;
+}
+
+.block-handwriting summary {
+  cursor: pointer;
+  padding-block: 5px;
+}
+
+.block-handwriting .handwriting { margin-top: 0; }

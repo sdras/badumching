@@ -34,7 +34,12 @@ async function transcribe(path: string, key: string) {
   return text
 }
 
-export function Handwriting({ ink, hasText, onApply }: { ink: Ink; hasText: boolean; onApply(text: string): void }) {
+export function Handwriting({ ink, hasText, onApply, noun = 'post' }: {
+  ink: Ink
+  hasText: boolean
+  onApply?(text: string): void
+  noun?: 'post' | 'note' | 'card'
+}) {
   const savedKey = useStore((s) => s.data.settings.anthropicKey)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -50,7 +55,7 @@ export function Handwriting({ ink, hasText, onApply }: { ink: Ink; hasText: bool
     try {
       const text = await transcribe(drawing.path, apiKey)
       setReview(text)
-      setStatus(text ? 'Transcription ready for review.' : 'Couldn’t read the full page. You can type directly in the post.')
+      setStatus(text ? 'Transcription ready for review.' : `Couldn’t read the full page. You can type directly in the ${noun}.`)
     } catch {
       setStatus('Transcription failed. Check your Anthropic key and connection, then try again.')
     } finally {
@@ -59,7 +64,7 @@ export function Handwriting({ ink, hasText, onApply }: { ink: Ink; hasText: bool
   }
 
   const apply = () => {
-    if (!review?.trim()) return
+    if (!review?.trim() || !onApply) return
     onApply(review)
     setReview(null)
     setStatus('Text added. Your original handwriting is still here.')
@@ -67,11 +72,11 @@ export function Handwriting({ ink, hasText, onApply }: { ink: Ink; hasText: bool
 
   return (
     <section className="handwriting" aria-label="Handwriting">
-      <h3 className="social-title">Handwriting</h3>
+      {noun !== 'note' && <h3 className="social-title">Handwriting</h3>}
       <svg role="img" aria-label="Original pen strokes from reMarkable" viewBox={[-16, drawing.top, INK.size + 32, drawing.height].join(' ')}>
         <path d={drawing.path} fill="none" stroke="currentColor" strokeWidth={INK.width} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      {review === null ? (
+      {!onApply ? null : review === null ? (
         <>
           {!savedKey && (
             <label>Anthropic API key for this window
@@ -90,7 +95,7 @@ export function Handwriting({ ink, hasText, onApply }: { ink: Ink; hasText: bool
           </label>
           <div className="handwriting-actions">
             <button className="primary-btn small" disabled={!review.trim()} onClick={apply}>
-              {hasText ? 'Append to post' : 'Add to post'}
+              {hasText ? 'Append to' : 'Add to'} {noun}
             </button>
             <button className="ghost-btn" onClick={() => { setReview(null); setStatus('') }}>Discard</button>
           </div>

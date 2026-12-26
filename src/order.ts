@@ -1,4 +1,28 @@
-import type { Block } from './types'
+import type { AppData, Block, Folder, List } from './types'
+
+/** Pages sitting in a folder that exists. */
+const inFolder = (l: List, folders: Folder[]) => !!l.folderId && folders.some((f) => f.id === l.folderId)
+
+/**
+ * The sidebar's top-level rows, in order: page and folder ids from `order` that still exist, then
+ * anything newer (pages first, then folders).
+ */
+export function sidebarOrder(data: Pick<AppData, 'lists' | 'folders' | 'order'>): string[] {
+  const pages = data.lists.filter((l) => !inFolder(l, data.folders)).map((l) => l.id)
+  // Archive folders have a section of their own, under the pages.
+  const folders = data.folders.filter((f) => !f.archive).map((f) => f.id)
+  const known = new Set([...pages, ...folders])
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const id of data.order ?? []) {
+    if (known.has(id) && !seen.has(id)) {
+      seen.add(id)
+      out.push(id)
+    }
+  }
+  for (const id of [...pages, ...folders]) if (!seen.has(id)) out.push(id)
+  return out
+}
 
 /**
  * "Checked off items rise to the top" (Settings › Checked off). Among sibling blocks, the to-dos in

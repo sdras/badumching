@@ -1,6 +1,6 @@
 import QtQuick
 
-// Before there is a week to show: starting up, not set up, or signed out.
+// Before there is a planner to show: starting up, not set up, or signed out.
 Item {
     id: screen
     property var app
@@ -36,8 +36,8 @@ Item {
             text: !screen.latest ? "Starting…"
                 : screen.latest.screen === "setup" ? "This tablet isn't set up yet. On your computer, run remarkable/deploy.sh from the badumching folder."
                 : screen.typing ? "Enter the code sent to " + screen.latest.email + "."
-                : screen.signIn ? "Sign in to bring your week here. A code will be sent to " + screen.latest.email + "."
-                : "Getting your week…"
+                : screen.signIn ? "Sign in to bring your pages here. A code will be sent to " + screen.latest.email + "."
+                : "Getting your pages…"
             color: screen.app.ink
             font.family: screen.app.sans
             font.pixelSize: 42 * screen.app.u

@@ -1,6 +1,6 @@
 # badumching on the reMarkable Paper Pro
 
-The week and your Social calendar on e-ink. Read the week, tick things off, move them to another day and add a to-do. Changes sync both ways through the same Supabase account. Other page types pass through untouched.
+Your week and all six planner page types on e-ink. Changes sync both ways through the same Supabase account.
 
 The tablet app shares planner data and the handwriting format with the web app. The AppLoad interface and backend ship separately.
 
@@ -29,23 +29,33 @@ ssh root@10.11.99.1 "/home/root/xovi/exthome/appload/badumching/backend/entry --
 
 If something is off, `entry --check` in the same place says whether the tablet can run the app, is signed in, can reach the planner, and has the right time.
 
+## Pages
+
+The app opens on **Pages**. Like the web sidebar, the list starts with **This Week**, follows your saved page and folder order, and ends with **Weekly Archive** and any archived folders. Tap **← Pages** to return from the week. Open a page or folder, use **Find** to search by name, or tap **+ New**. The **•••** beside a page lets you rename it or move it into a folder. Tap **Tablet guide** for help.
+
+- Open a day and tap **Edit** to add handwriting, move items or link a task to a goal. Use **Review** to plan from Notes, **Weekly Archive** to read past weeks, and **Routines** to manage recurring to-dos.
+- On documents and lists, tap an item to edit it. **More +** adds headings, bullets, goals, toggles and other block types. Tap a table to edit its cells, or a calendar to see three weeks of dated items.
+- In journals, **+ Entry** starts a dated entry from the template. In boards, tap a card to see fields and moves or open its column to add cards. On Gantt charts, tap a task to change dates and **Notes** to write about the timeline.
+- Tap **Handwrite** to write by hand, then **Save**. If you apply a transcription on the web, the tablet opens the item as editable text after sync. Tap **Handwriting** for the original ink. Ink-only items open on the writing pad.
+- Past weeks are read-only. Use the web app for rich text formatting, images, cover design, integrations and deleting items.
+
 ## Social calendar
 
-If you have a Social page in the web app, tap **Social calendar** at the top of the week. **Next page** cycles through multiple Social pages. Tap **← Week** to return.
+If you have a Social page in the web app, tap **Social calendar** at the top of the week. **Next page** cycles through multiple Social pages. The back button returns you to the view you came from.
 
 - The grid opens on this week and the next two. The arrows shift it one week at a time. **Today** brings you back. A circle marks today and an outline marks the selected date.
 - Tap a date for its posts. The bottom line shows that week's scheduled and posted counts against each platform's target. Tap **…** for more platforms.
-- Tap the ruled space below the list to handwrite, or **+ Post** to type. Switch with **Keyboard** and **Handwrite** at any time. **Return** starts a new line. **Hide keyboard** gives you more room to read or type with a Type Folio. Use the page arrows for longer drafts.
+- Write on the ruled space below the list or tap it to open the editor, or **+ Post** to type. Switch with **Keyboard** and **Handwrite** at any time. **Return** starts a new line. **Hide keyboard** gives you more room to read or type with a Type Folio. Use the page arrows for longer drafts.
 - Choose a status and platforms, then tap **Add**. A past date defaults to Posted. Tap a post or **Edit** to keep writing. Plain text supports up to 10,000 characters. For longer or formatted posts, use **Status** to change the stage or platforms and edit the text and notes in the web app.
 - **Ideas** and **Drafts** include posts already on a date. Use **Pick date** or **Move**, then tap the destination in the grid. The post keeps its stage and notes. **Take off calendar** returns an idea to Ideas and other posts to Drafts.
 - **To confirm** shows past drafts and scheduled posts. Tap a post and choose **Posted** if it went out, or **Move** to reschedule it.
 
 ### Handwriting
 
-- Write or sketch inside the badumching editor. **Eraser** removes whole strokes. **Undo** and **Redo** work during the current edit. Each post holds one page with up to 12,000 sampled points or 1,200 strokes. A full page can still be erased or saved.
+- Write or sketch inside the badumching editor. **Eraser** removes whole strokes. **Undo** and **Redo** work during the current edit. Finger input is off by default. If the Marker registers as touch, tap **Touch off** to switch it on. Each item holds one page with up to 12,000 sampled points or 1,200 strokes. A full page can still be erased or saved.
 - Tap **Add** or **Save** before leaving. **Cancel** discards unsaved changes. The pen strokes and any typed text sync together, including after a move. Tap the post to keep writing. If the post changes elsewhere while you draw, **New draft** saves your pen work separately.
-- In the web app, click **Handwriting** on the card to view the original. **Transcribe with Claude** sends an image of just the ink to Anthropic using your own key. API charges may apply. Check and edit the result, then add it to the post or discard it. Adding text keeps the original strokes. Viewing and saving handwriting need no AI key.
-- This captures ink written in badumching. It does not import reMarkable notebooks.
+- In the web app, click **Handwriting** on the card to view the original. **Transcribe with Claude** sends an image of just the ink to Anthropic using your own key. API charges may apply. Check and edit the result, then add it to the post or discard it. Applying a transcription adds regular editable text and keeps the original strokes. Viewing and saving handwriting need no AI key.
+- You can also use **Keyboard** and **Paste** to insert converted text at the cursor if it is available on the system clipboard. This app does not run the reMarkable notebook converter or import notebooks.
 
 ## How it works
 
@@ -55,6 +65,9 @@ ui/*.qml            the screens, run by AppLoad inside the tablet's own interfac
 backend/main.ts     a Bun binary: answers taps, sends back what to draw
 backend/planner.ts  week display and edits
 backend/social.ts   calendar display and post edits
+backend/pages.ts    library, week tools and navigation
+backend/pageBook.ts page actions, forms and pagination
+backend/pageContents.ts   documents, calendars, journals, boards and timelines
 backend/sync.ts     push, pull, merge, retry
    ↕ supabase-js (backend/cloud.ts)
 ```
@@ -75,6 +88,7 @@ The session, the config and the planner live in `/home/root/.local/share/badumch
 
 ```sh
 npx vitest run remarkable            # tests
+uv run --with pyside6-essentials python remarkable/tests/pen_input.py  # optional offscreen Qt input tests
 npx tsc -p remarkable/tsconfig.json  # types
 remarkable/build.sh                  # builds remarkable/dist/badumching without installing
 ```

@@ -11,8 +11,8 @@ Item {
         app: screen.app
         x: screen.pad - 28 * app.u
         y: 24 * app.u
-        label: "← Close"
-        onTapped: screen.app.close()
+        label: "← Pages"
+        onTapped: screen.app.send("pages")
     }
     Tap {
         app: screen.app

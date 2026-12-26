@@ -4,6 +4,8 @@ import type { Block, BoardColumn, BoardTag, CardFieldDef, CardFieldType, List } 
 import { TAG_COLORS, useStore, type Loc } from '../store'
 import { parseISODate } from '../week'
 import { formatEstimate, parseEstimate } from '../workback'
+import { Handwriting } from './Handwriting'
+import { appendTranscript } from '../ink'
 import { plainText } from '../text'
 import { AddBlock, BlockItem } from './BlockItem'
 import { DropLine, useTodoDrop } from './TodoSection'
@@ -616,8 +618,8 @@ function CardModal({ list, id, onClose }: { list: List; id: string; onClose(): v
   // Open straight into writing: the caret lands on the notes' new line.
   const focusNotes = () => bodyRef.current?.querySelector<HTMLInputElement>('.idea-notes .add-input')?.focus()
   useEffect(() => {
-    focusNotes()
-  }, [id])
+    if (!found?.block.ink) focusNotes()
+  }, [id, found?.block.ink])
 
   if (!found) return null
   const { block, column } = found
@@ -641,10 +643,19 @@ function CardModal({ list, id, onClose }: { list: List; id: string; onClose(): v
           <TitleEditor
             html={block.text}
             label="Card"
-            placeholder="Untitled card"
+            placeholder={block.ink ? "Handwritten card" : "Untitled card"}
             onChange={(html) => updateBlock(loc, block.id, { text: html })}
             onEnter={focusNotes}
           />
+          {block.ink && (
+            <Handwriting
+              noun="card"
+              key={block.ink.id}
+              ink={block.ink}
+              hasText={!!plainText(block.text).trim()}
+              onApply={(text) => updateBlock(loc, block.id, { text: appendTranscript(block.text, text) })}
+            />
+          )}
           {defs.length > 0 && <CardFields listId={list.id} loc={loc} block={block} defs={defs} tags={list.tags ?? []} />}
           <section className="idea-notes">
             <h3 className="social-title">Notes</h3>
@@ -692,11 +703,12 @@ function CardOpen({ block, onOpen }: { block: Block; onOpen(): void }) {
   return (
     <div className="card-foot">
       <button
-        className={'post-open card-open' + (n ? ' has-notes' : '')}
+        className={'post-open card-open' + (n || block.ink ? ' has-notes' : '')}
         title="Open the card for notes and more (⌘↩)"
-        aria-label="Open card"
+        aria-label={block.ink ? "Open card with handwriting" : "Open card"}
         onClick={onOpen}
       >
+        {block.ink && <span className="post-notes">Handwriting</span>}
         {n > 0 && (
           <span className="post-notes">
             {n} {n === 1 ? 'note' : 'notes'}
