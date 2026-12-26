@@ -1,5 +1,5 @@
 /** What the tablet keeps on disk: config, the session, and the planner. All readable by root only. */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { KeyValue } from './cloud'
 import type { Disk } from './sync'
@@ -101,16 +101,10 @@ export function giveUpTurn() {
   if (existsSync(at('running.pid')) && readFileSync(at('running.pid'), 'utf8') === String(process.pid)) rmSync(at('running.pid'), { force: true })
 }
 
-// Keep the optional transcription key out of synced data and the QML process.
-export function transcriptionKey(userId: string) {
-  return read<string>('claude-' + userId + '.json')
-}
-
-export function setTranscriptionKey(userId: string, key: string | null) {
-  const name = 'claude-' + userId + '.json'
-  if (key === null) rmSync(at(name), { force: true })
-  else {
-    if (!/^sk-ant-[A-Za-z0-9_-]{16,512}$/.test(key)) throw new Error('Expected an Anthropic API key.')
-    write(name, key)
-  }
+/** Clears an Anthropic key saved by a version that converted handwriting on the tablet. */
+export function removeTranscriptionKey() {
+  if (!existsSync(HOME)) return false
+  const saved = readdirSync(HOME).filter((name) => /^claude-.*\.json(\.tmp)?$/.test(name))
+  for (const name of saved) rmSync(at(name), { force: true })
+  return saved.length > 0
 }

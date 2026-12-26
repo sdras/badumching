@@ -1370,7 +1370,8 @@ export function BlockItem({ block, siblings, loc, parentId, footer, hideChildren
         )}
       </div>
       {block.ink && !social && !(hideChildren && loc?.kind === 'column') && (
-        <details className="block-handwriting" onKeyDown={(e) => e.stopPropagation()}>
+        // Ink with no words yet opens ready to convert. Once it has text it folds away.
+        <details className="block-handwriting" open={!plainText(block.text).trim()} onKeyDown={(e) => e.stopPropagation()}>
           <summary>Handwriting</summary>
           <Handwriting
             noun="note"

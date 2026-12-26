@@ -177,15 +177,9 @@ Inbox looks up the exact title in the local document metadata on demand. It read
 
 - Write or sketch inside the badumching editor. **Eraser** removes whole strokes. **Undo** and **Redo** work during the current edit. On a Paper Pro, open **Handwrite** with a finger and look for **Marker ready**. Use the tip to write and the reverse end to erase. Finger drawing is off by default. Tap **Touch off** to opt in. Each item holds one page with up to 12,000 sampled points or 1,200 strokes. A full page can still be erased or saved.
 - Tap **Add** or **Save** before leaving. **Cancel** discards unsaved changes. The pen strokes and any typed text sync together, including after a move. Tap the post to keep writing. If the post changes elsewhere while you draw, **New draft** saves your pen work separately.
-- In the web app, click **Handwriting** on the card to view the original. **Transcribe with Claude** sends an image of just the ink to Anthropic using your own key. API charges may apply. Check and edit the result, then add it to the post or discard it. Applying a transcription adds regular editable text and keeps the original strokes. Viewing and saving handwriting need no AI key.
+- Handwriting becomes regular text in the web app, not on the tablet. Open the item there and click **Convert to text**. It sends an image of just the ink to Anthropic using your own key, and API charges may apply. The words land in the item as ordinary editable text, **Undo** takes them back out, and the original strokes stay under **Handwriting**. The first time, it asks for your Anthropic API key and keeps it in that browser. Viewing and saving handwriting need no AI key.
+- If an earlier version saved an Anthropic key on the tablet, remove it with `backend/entry --remove-claude-key` inside the installed app folder.
 - You can also use **Keyboard** and **Paste** to insert converted text at the cursor if it is available on the system clipboard.
-
-### Optional conversion inside badumching with Claude
-
-1. On a Mac with your tablet connected by USB, open [Set-up-tablet-transcription.command](Set-up-tablet-transcription.command) in Terminal. Paste your Anthropic API key at the hidden prompt. Type `REMOVE` there to remove a saved key. The helper passes it over SSH on standard input to `backend/entry --set-claude-key`. The tablet stores it in a separate root-only file for the signed-in account. Access to the tablet as root allows reading the key. The key never enters the planner or its sync data.
-2. Open a plain-text item, tap **Handwrite**, write, then tap **Select**. Drag a rectangle using the Marker or a finger, or tap **Select all**.
-3. Only **Convert** sends a cropped image of the selected strokes to Claude. Wi-Fi and API credit are required. Charges may apply even if you stop a request. The tablet does not retry automatically.
-4. The result opens as editable text below any existing text. Review it and tap **Save** or **Add**. The original strokes stay available under **Handwriting**.
 
 The Paper Pro app opens only the named Elan Marker input while the writable pad is visible and active. It reads without taking exclusive control, ignores hover and contacts outside the pad, and closes the device when you leave or the display stops responding. `backend/entry --check-marker` checks that the digitizer opens and reports its range without reading strokes.
 

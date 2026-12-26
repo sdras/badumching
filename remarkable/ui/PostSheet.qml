@@ -22,9 +22,6 @@ Rectangle {
     property bool writing: false
     property string markerId: ""
     property bool markerUnavailable: false
-    property string conversionId: ""
-    readonly property bool converting: conversionId !== ""
-    property string conversionError: ""
     property bool loading: false
     property bool saving: false
     property string error: ""
@@ -32,7 +29,7 @@ Rectangle {
     readonly property bool tooLong: entry.length > view.maxPost
     readonly property bool changedElsewhere: !!post && !view.rows.some(r => r.id === post.id && r.date === post.date && r.text === post.text && r.inkId === post.inkId)
     readonly property bool copyInk: changedElsewhere && ink.points > 0 && ink.modified
-    readonly property bool canSave: !loading && !saving && !converting && (!changedElsewhere || copyInk) && !tooLong &&
+    readonly property bool canSave: !loading && !saving && (!changedElsewhere || copyInk) && !tooLong &&
         (ink.points > 0 || !!entry.text.trim() || (!!form && !!form.clearable) || (!!post && !post.text && !post.inkId))
     readonly property string warning: error || (copyInk ? "Post changed elsewhere. Save your handwriting as a new draft." :
         changedElsewhere ? "Post changed elsewhere. Reopen to see changes." :
@@ -44,26 +41,10 @@ Rectangle {
     onVisibleChanged: {
         if (!visible) {
             inbox.visible = false;
-            stopConversion();
             entry.focus = false;
         }
     }
 
-    function stopConversion() {
-        if (converting) {
-            app.send("stopConversion");
-            conversionId = "";
-        }
-    }
-    function convert() {
-        if (converting || locked || !ink.hasSelection || ink.drawing)
-            return;
-        conversionError = "";
-        conversionId = String(Date.now());
-        const box = ink.selection;
-        app.send("convert", { id: conversionId, selection: { strokes: ink.strokes,
-            box: { x: box.x, y: box.y, width: box.width, height: box.height } } });
-    }
     function stageLabel(key) {
         return key.charAt(0).toUpperCase() + key.slice(1);
     }
@@ -143,28 +124,6 @@ Rectangle {
     }
     Connections {
         target: sheet.app
-        function onTranscript(result) {
-            if (!sheet.visible || !sheet.converting || result.id !== sheet.conversionId)
-                return;
-            if (result.error || !result.text) {
-                sheet.conversionError = result.error || "No words found. Try a different selection.";
-                sheet.conversionId = "";
-                return;
-            }
-            const append = (entry.text.trim() ? "\n\n" : "") + result.text;
-            if (entry.length + append.length > sheet.view.maxPost) {
-                sheet.conversionError = "Not enough text space. Select fewer words.";
-                sheet.conversionId = "";
-                return;
-            }
-            // Keep all original ink and let the writer edit the text before saving.
-            entry.insert(entry.length, append);
-            entry.cursorPosition = entry.length;
-            keyboard.shift = false;
-            ink.clearSelection();
-            sheet.switchMode(false);
-            sheet.conversionId = "";
-        }
         function onMarkerData(packet) {
             if (!markerLease.running || packet.id !== sheet.markerId)
                 return;
@@ -265,15 +224,8 @@ Rectangle {
         app: sheet.app
         x: sheet.pad - 28 * sheet.u
         y: 24 * sheet.u
-        label: sheet.converting ? "Stop" : ink.selecting ? "← Pen" : sheet.viewOnly ? "Done" : "Cancel"
-        onTapped: {
-            if (sheet.converting)
-                sheet.stopConversion();
-            else if (ink.selecting)
-                ink.clearSelection();
-            else
-                sheet.visible = false;
-        }
+        label: sheet.viewOnly ? "Done" : "Cancel"
+        onTapped: sheet.visible = false
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -358,9 +310,7 @@ Rectangle {
         x: paper.x
         y: paper.y
         width: paper.width
-        enabled: sheet.allowInk && !sheet.converting
-        onSelectionChanged: sheet.conversionError = ""
-        onSelectingChanged: sheet.conversionError = ""
+        enabled: sheet.allowInk
         allowTouch: sheet.app.touchInk
         spec: sheet.view.ink
         visible: sheet.writing && !sheet.loading
@@ -369,12 +319,9 @@ Rectangle {
         visible: sheet.writing
         x: sheet.pad
         y: ink.y + ink.height + 20 * sheet.u
-        width: ink.width - (ink.selecting ? 0 : 320 * sheet.u)
+        width: ink.width - 320 * sheet.u
         wrapMode: Text.Wrap
-        text: sheet.warning || sheet.conversionError || (sheet.converting ? "Converting selected handwriting… Tap Stop to cancel." :
-            ink.selecting ? (ink.hasSelection ? "Convert sends only the boxed ink to Claude. API charges may apply." :
-                "Drag a box around words with the Marker or a finger, or tap Select all.") :
-            sheet.loading ? "Loading handwriting…" :
+        text: sheet.warning || (sheet.loading ? "Loading handwriting…" :
             !sheet.allowInk ? "Read-only handwriting" :
             ink.full ? "Page full. Erase a stroke or save this page." :
             ink.erasing ? "Touch a stroke to erase it." :
@@ -387,7 +334,7 @@ Rectangle {
         font.pixelSize: 32 * sheet.u
     }
     Tap {
-        visible: sheet.writing && sheet.allowInk && !ink.selecting
+        visible: sheet.writing && sheet.allowInk
         app: sheet.app
         x: ink.x + ink.width - width
         anchors.verticalCenter: ink.bottom
@@ -397,8 +344,9 @@ Rectangle {
         onTapped: sheet.app.touchInk = !sheet.app.touchInk
     }
     Row {
-        visible: sheet.writing && !ink.selecting
-        enabled: !sheet.loading && !ink.markerDown
+        id: penTools
+        visible: sheet.writing
+        enabled: !sheet.loading
         x: sheet.pad
         y: tools.y
         spacing: 20 * sheet.u
@@ -406,30 +354,13 @@ Rectangle {
         Tap { app: sheet.app; width: 222 * sheet.u; visible: sheet.allowInk; label: "Eraser"; boxed: true; strong: ink.erasing; onTapped: ink.erasing = true }
         Tap { app: sheet.app; width: 206 * sheet.u; visible: sheet.allowInk; label: "Undo"; enabled: ink.undoStack.length > 0; onTapped: ink.undo() }
         Tap { app: sheet.app; width: 206 * sheet.u; visible: sheet.allowInk; label: "Redo"; enabled: ink.redoStack.length > 0; onTapped: ink.redo() }
-        Tap {
-            app: sheet.app
-            width: 234 * sheet.u
-            visible: sheet.allowInk && !sheet.locked
-            enabled: ink.points > 0
-            label: "Select"
-            boxed: true
-            onTapped: {
-                ink.erasing = false;
-                sheet.conversionError = "";
-                ink.selecting = true;
-            }
-        }
         Tap { app: sheet.app; width: 314 * sheet.u; label: sheet.locked ? "View text" : "Keyboard"; boxed: true; onTapped: sheet.switchMode(false) }
     }
-    Row {
-        visible: sheet.writing && ink.selecting
-        enabled: !sheet.converting && !ink.drawing
-        x: sheet.pad
-        y: tools.y
-        spacing: 26 * sheet.u
-        Tap { app: sheet.app; width: 420 * sheet.u; label: "Back to pen"; boxed: true; onTapped: ink.clearSelection() }
-        Tap { app: sheet.app; width: 420 * sheet.u; label: "Select all"; boxed: true; onTapped: ink.selectAll() }
-        Tap { app: sheet.app; width: 600 * sheet.u; label: sheet.converting ? "Converting…" : "Convert"; enabled: ink.hasSelection; boxed: true; strong: true; onTapped: sheet.convert() }
+    // A resting palm must not press a tool mid-stroke. Dimming the buttons instead
+    // would refresh the whole toolbar on every pen-down and lift, slowing the ink.
+    MouseArea {
+        anchors.fill: penTools
+        visible: penTools.visible && ink.markerDown
     }
     Item {
         id: tools

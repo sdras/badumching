@@ -88,6 +88,8 @@ export class MarkerDecoder {
 
 // The UI renews its request only while a writable ink pad is visible. A stalled
 // or sleeping frontend cannot leave a reader running or replay old samples.
+export const POLL = 4
+
 export class MarkerSession {
   private stream?: { paper: Paper; device: MarkerDevice; decoder: MarkerDecoder; expires: number }
   private timer?: ReturnType<typeof setInterval>
@@ -112,7 +114,8 @@ export class MarkerSession {
     try {
       const device = this.open()
       this.stream = { paper, device, decoder: new MarkerDecoder(device, paper), expires: Date.now() + 2500 }
-      this.timer = setInterval(() => this.poll(), 12)
+      // Each tick is one non-blocking read. A short interval keeps the ink close to the tip.
+      this.timer = setInterval(() => this.poll(), POLL)
       this.send({ id: paper.id, ready: true, events: [] })
     } catch {
       this.stop()

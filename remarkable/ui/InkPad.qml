@@ -11,21 +11,6 @@ Item {
     property bool historyClipped: false
     readonly property bool modified: historyClipped || undoStack.length > 0
     property bool erasing: false
-    property bool selecting: false
-    property point startCorner
-    property point endCorner
-    readonly property rect selection: Qt.rect(Math.min(startCorner.x, endCorner.x), Math.min(startCorner.y, endCorner.y),
-                                                Math.abs(endCorner.x - startCorner.x), Math.abs(endCorner.y - startCorner.y))
-    readonly property bool hasSelection: selecting && selection.width >= 8 && selection.height >= 8
-    function selectAll() {
-        selecting = true;
-        startCorner = Qt.point(0, 0);
-        endCorner = Qt.point(spec.size, spec.size);
-    }
-    function clearSelection() {
-        selecting = false;
-        startCorner = endCorner = Qt.point(0, 0);
-    }
     property int points: 0
     readonly property bool full: points >= spec.maxPoints || strokes.length >= spec.maxStrokes
     readonly property bool drawing: pen.tracking || markerDown
@@ -69,7 +54,6 @@ Item {
 
     function reset(page) {
         endMarker();
-        clearSelection();
         erasing = false;
         historyClipped = false;
         undoStack = [];
@@ -124,21 +108,23 @@ Item {
 
     // A single full-page Canvas uploads a tablet-sized image on every move.
     // Only invalidate the small tiles under the tip, never the surrounding UI.
-    readonly property real tileSize: Math.ceil(width / 5)
+    // Smaller tiles mean less to upload and refresh for each pen movement.
+    readonly property int side: 8
+    readonly property real tileSize: Math.ceil(width / side)
     function dirty(x, y, x2, y2) {
         const t = tileSize / scaleFactor;
         const r = spec.width;
-        for (let row = Math.max(0, Math.floor((Math.min(y, y2) - r) / t)); row <= Math.min(4, Math.floor((Math.max(y, y2) + r) / t)); ++row)
-            for (let col = Math.max(0, Math.floor((Math.min(x, x2) - r) / t)); col <= Math.min(4, Math.floor((Math.max(x, x2) + r) / t)); ++col)
-                tiles.itemAt(row * 5 + col).queueStroke(strokes.length - 1);
+        for (let row = Math.max(0, Math.floor((Math.min(y, y2) - r) / t)); row <= Math.min(side - 1, Math.floor((Math.max(y, y2) + r) / t)); ++row)
+            for (let col = Math.max(0, Math.floor((Math.min(x, x2) - r) / t)); col <= Math.min(side - 1, Math.floor((Math.max(x, x2) + r) / t)); ++col)
+                tiles.itemAt(row * side + col).queueStroke(strokes.length - 1);
     }
     Repeater {
         id: tiles
-        model: 25
+        model: pad.side * pad.side
         Canvas {
             required property int index
-            x: index % 5 * pad.tileSize
-            y: Math.floor(index / 5) * pad.tileSize
+            x: index % pad.side * pad.tileSize
+            y: Math.floor(index / pad.side) * pad.tileSize
             width: pad.tileSize
             height: width
             property int lastLine: -1
@@ -203,22 +189,11 @@ Item {
         }
     }
 
-    Rectangle {
-        visible: pad.hasSelection
-        x: pad.selection.x * pad.scaleFactor
-        y: pad.selection.y * pad.scaleFactor
-        width: pad.selection.width * pad.scaleFactor
-        height: pad.selection.height * pad.scaleFactor
-        color: "transparent"
-        border.width: Math.max(2, 4 * pad.scaleFactor)
-        border.color: "black"
-    }
-
     PenInput {
         id: pen
         // When native Marker events arrive, Qt must not duplicate them.
-        enabled: !pad.markerReady || pad.allowTouch || pad.selecting
-        allowTouch: pad.allowTouch || pad.selecting
+        enabled: !pad.markerReady || pad.allowTouch
+        allowTouch: pad.allowTouch
         property bool started: false
         onBegin: (px, py) => {
             if (pad.markerDown)
@@ -230,14 +205,6 @@ Item {
         function sample(px, py) {
             const x = Math.round(px / pad.scaleFactor);
             const y = Math.round(py / pad.scaleFactor);
-            if (pad.selecting) {
-                const corner = Qt.point(Math.min(pad.spec.size, Math.max(0, x)), Math.min(pad.spec.size, Math.max(0, y)));
-                if (!started)
-                    pad.startCorner = corner;
-                pad.endCorner = corner;
-                started = true;
-                return;
-            }
             if (x < 0 || x > pad.spec.size || y < 0 || y > pad.spec.size) {
                 started = false;
                 return;

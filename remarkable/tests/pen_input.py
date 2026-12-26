@@ -93,19 +93,6 @@ class PenInputTest(unittest.TestCase):
         self.assertEqual(len(self.strokes()), 63)
         self.assertEqual(self.pad.property("points"), 126)
 
-    def test_selecting_in_either_direction_does_not_change_the_ink(self):
-        self.pad.setProperty("markerReady", True)
-        self.pad.receiveMarker([["pen", 400, 100], ["up"]])
-        self.pad.setProperty("selecting", True)
-        self.pad.receiveMarker([["pen", 700, 400], ["move", 200, 60], ["up"]])
-        self.assertTrue(self.pad.property("hasSelection"))
-        self.assertEqual(self.pad.property("selection").getRect(), (200, 60, 500, 340))
-        self.pad.selectAll()
-        self.assertEqual(self.pad.property("selection").getRect(), (0, 0, 1500, 1500))
-        self.pad.clearSelection()
-        self.assertFalse(self.pad.property("hasSelection"))
-        self.assertEqual(self.strokes(), [[400, 100]])
-
     def test_touch_is_opt_in(self):
         for enabled in (False, True):
             self.pad.setProperty("allowTouch", enabled)

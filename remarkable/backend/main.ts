@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { DAY_KEYS, type DayKey } from '../../src/types'
 import { AppLoadSocket, FRONTEND_CONNECTED } from './appload'
 import { ServerClock, authProblem, connect, onRemoteSave, plannerRow, plannerLink, signInWith, storedUser } from './cloud'
-import { giveUpTurn, loadConfig, plannerDisk, sessionStore, takeTurn, transcriptionKey, setTranscriptionKey } from './files'
+import { giveUpTurn, loadConfig, plannerDisk, removeTranscriptionKey, sessionStore, takeTurn } from './files'
 import { addTodo, moveToDay, setDone, weekView } from './planner'
 import { editPost, readInk, socialView, type PostEdit, type SocialCursor } from './social'
 import { pageBook, PageSession } from './pages'
@@ -22,7 +22,6 @@ import type { Submission } from './pageBook'
 import { MarkerSession, type Paper } from './marker'
 import { readInbox } from './inbox'
 import { openMarker } from './markerDevice'
-import { transcribe, type Selection } from './transcription'
 import { TabletSync } from './sync'
 
 const FROM_SCREEN = 1
@@ -32,7 +31,6 @@ const POST_RESULT = 103
 const PAGE_FORM = 104
 const PAGE_RESULT = 105
 const MARKER = 106
-const TRANSCRIPT = 107
 const INBOX = 108
 const CHECK_EVERY = 30_000
 /** How long closing the app waits for the last changes to go up. They are on disk either way. */
@@ -62,11 +60,6 @@ async function serve(path: string) {
   let codeSent = false
   let calendar: SocialCursor | null = null
   const pages = new PageSession()
-  let conversion: AbortController | null = null
-  const stopConversion = () => {
-    conversion?.abort()
-    conversion = null
-  }
   const marker = new MarkerSession(openMarker, packet => socket.send(MARKER, JSON.stringify(packet)))
 
   const draw = () => {
@@ -85,7 +78,6 @@ async function serve(path: string) {
   const setUser = (id: string | null) => {
     if (id === userId) return
     marker.stop()
-    stopConversion()
     sync?.stop()
     if (live) void client!.removeChannel(live)
     live = null
@@ -113,7 +105,6 @@ async function serve(path: string) {
     confirmSave?: boolean
     answer?: Submission
     paper?: Paper
-    selection?: Selection
     index?: number
   }) => {
     if (m.op === 'marker') {
@@ -127,22 +118,7 @@ async function serve(path: string) {
       socket.send(INBOX, JSON.stringify({ id: m.id, ...preview }))
       return
     }
-    if (m.op === 'stopConversion') return stopConversion()
-    if (m.op === 'convert' && m.id && m.selection) {
-      if (conversion) return
-      const request = new AbortController()
-      conversion = request
-      const key = userId && sync?.local && (calendar || pages.current) ? transcriptionKey(userId) : null
-      const result = await transcribe(m.selection, key, request.signal)
-      if (request !== conversion) return
-      conversion = null
-      socket.send(TRANSCRIPT, JSON.stringify({ id: m.id, ...result }))
-      return
-    }
-    if (m.op !== 'sync' && m.op !== 'ink') {
-      marker.stop()
-      stopConversion()
-    }
+    if (m.op !== 'sync' && m.op !== 'ink') marker.stop()
     const day = DAY_KEYS.includes(m.day as DayKey) ? (m.day as DayKey) : null
     if (m.op === 'toggle' && m.id) sync?.edit((d) => setDone(d, m.id!, !!m.done))
     else if (m.op === 'move' && m.id && day) sync?.edit((d) => moveToDay(d, m.id!, day))
@@ -219,7 +195,6 @@ async function serve(path: string) {
   const close = async () => {
     if (closing) return
     closing = true
-    stopConversion()
     marker.stop()
     await Promise.race([sync?.flush(), new Promise((r) => setTimeout(r, FLUSH_LIMIT))])
     giveUpTurn()
@@ -286,12 +261,9 @@ async function check(): Promise<boolean> {
 const [arg, value] = process.argv.slice(2)
 if (arg?.startsWith('--')) {
   try {
-    if (arg === '--set-claude-key' || arg === '--remove-claude-key') {
-      const id = storedUser(sessionStore)
-      if (!id) throw new Error('Sign in to badumching on the tablet first.')
-      const key = arg === '--set-claude-key' ? readFileSync(0, 'utf8').trim() : null
-      setTranscriptionKey(id, key)
-      console.log(key ? 'Key saved for this tablet account. No API call made.' : 'Key removed.')
+    if (arg === '--remove-claude-key') {
+      // The tablet no longer converts handwriting. This clears a key saved by an earlier version.
+      console.log(removeTranscriptionKey() ? 'Key removed.' : 'No key was saved on this tablet.')
       process.exit(0)
     }
     if (arg === '--check-inbox') {

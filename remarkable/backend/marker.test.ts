@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MarkerDecoder, MarkerSession, validPaper, type MarkerDevice } from './marker'
+import { MarkerDecoder, MarkerSession, POLL, validPaper, type MarkerDevice } from './marker'
 
 const paper = { id: 'pad', left: .1, top: .1, width: .8, height: .8 }
 const axes = { x: { min: 0, max: 11180, value: 5590 }, y: { min: 0, max: 15340, value: 7670 } }
@@ -47,10 +47,10 @@ describe('Paper Pro Marker', () => {
     expect(open).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledWith({ id: 'pad', ready: true, events: [] })
     session.stop('stale')
-    vi.advanceTimersByTime(12)
+    vi.advanceTimersByTime(POLL)
     expect(device.read).toHaveBeenCalledOnce()
     vi.setSystemTime(Date.now() + 5000)
-    vi.advanceTimersByTime(12)
+    vi.advanceTimersByTime(POLL)
     expect(device.read).toHaveBeenCalledOnce()
     expect(device.close).toHaveBeenCalledOnce()
     session.listen(paper)
