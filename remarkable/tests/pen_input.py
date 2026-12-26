@@ -62,6 +62,50 @@ class PenInputTest(unittest.TestCase):
         self.pad.redo()
         self.assertEqual(self.strokes(), [])
 
+    def test_direct_paper_pro_strokes_render_and_erase_with_touch_off(self):
+        self.pad.setProperty("markerReady", True)
+        self.pad.receiveMarker([["pen", 100, 106], ["move", 600, 106]])
+        self.assertTrue(self.pad.property("drawing"))
+        self.pad.receiveMarker([["move", 1100, 106], ["up"]])
+        self.assertFalse(self.pad.property("drawing"))
+        QTest.qWait(60)
+        self.assertEqual(self.strokes(), [[100, 106, 600, 106, 1100, 106]])
+        image = self.view.grabWindow()
+        for x in (60, 149, 150, 291, 466, 549):
+            self.assertLess(image.pixelColor(x, 53).red(), 40)
+        self.pad.receiveMarker([["eraser", 500, 106], ["up"]])
+        self.assertEqual(self.strokes(), [])
+        self.pad.undo()
+        self.assertEqual(self.strokes(), [[100, 106, 600, 106, 1100, 106]])
+
+    def test_tile_revisit_preserves_old_ink_and_all_strokes_in_one_packet(self):
+        self.pad.setProperty("markerReady", True)
+        self.pad.receiveMarker([["pen", 42, 100], ["move", 192, 100], ["up"]])
+        QTest.qWait(45)
+        self.pad.receiveMarker([["pen", 1150, 1100], ["move", 1370, 1100], ["up"]] * 60)
+        QTest.qWait(45)
+        self.pad.receiveMarker([["pen", 40, 148], ["move", 180, 148], ["up"],
+                                ["pen", 40, 200], ["move", 180, 200], ["up"]])
+        QTest.qWait(45)
+        image = self.view.grabWindow()
+        for y in (50, 74, 100):
+            self.assertLess(image.pixelColor(60, y).red(), 40)
+        self.assertEqual(len(self.strokes()), 63)
+        self.assertEqual(self.pad.property("points"), 126)
+
+    def test_selecting_in_either_direction_does_not_change_the_ink(self):
+        self.pad.setProperty("markerReady", True)
+        self.pad.receiveMarker([["pen", 400, 100], ["up"]])
+        self.pad.setProperty("selecting", True)
+        self.pad.receiveMarker([["pen", 700, 400], ["move", 200, 60], ["up"]])
+        self.assertTrue(self.pad.property("hasSelection"))
+        self.assertEqual(self.pad.property("selection").getRect(), (200, 60, 500, 340))
+        self.pad.selectAll()
+        self.assertEqual(self.pad.property("selection").getRect(), (0, 0, 1500, 1500))
+        self.pad.clearSelection()
+        self.assertFalse(self.pad.property("hasSelection"))
+        self.assertEqual(self.strokes(), [[400, 100]])
+
     def test_touch_is_opt_in(self):
         for enabled in (False, True):
             self.pad.setProperty("allowTouch", enabled)

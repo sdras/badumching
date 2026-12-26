@@ -105,6 +105,27 @@ export function authProblem(e: AuthError): Error {
   return new Error(/expired|invalid/i.test(e.message) ? 'That did not work. Check it, or send another code.' : e.message)
 }
 
+// The USB helper passes an unopened link, never a redirect to visit. Use this
+// tablet's project and discard tracking parameters before verifying the token.
+export function plannerLink(input: string, project: string): string {
+  const invalid = new Error('Expected a magic link for the Supabase project configured on this tablet.')
+  let link: URL
+  try {
+    link = new URL(input.trim())
+    if (link.origin === 'https://www.google.com' && link.pathname === '/url') {
+      link = new URL(link.searchParams.get('q') || link.searchParams.get('url') || '')
+    }
+  } catch {
+    throw invalid
+  }
+  const type = link.searchParams.get('type')
+  const token = link.searchParams.get('token') || link.searchParams.get('token_hash')
+  if (link.protocol !== 'https:' || link.origin !== new URL(project).origin || link.username || link.password ||
+      link.pathname !== '/auth/v1/verify' || (type !== 'magiclink' && type !== 'email') ||
+      !token || !/^[a-zA-Z0-9._~-]{16,512}$/.test(token)) throw invalid
+  return link.origin + '/auth/v1/verify?' + new URLSearchParams({ type, token })
+}
+
 /**
  * Sign in with the emailed code, the emailed link, or the handoff code a signed-in browser copies
  * (`bdc1:`…), the same three things the web app's Sync panel takes.

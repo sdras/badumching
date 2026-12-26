@@ -310,8 +310,8 @@ Item {
             Text {
                 x: 4 * screen.u
                 y: 38 * screen.u
-                text: screen.view.tab === "idea" ? "Write an idea here…" : screen.view.tab === "draft" ?
-                    "Write a draft here…" : "Write a post for " + screen.view.selected + "…"
+                text: screen.view.tab === "idea" ? "Tap to handwrite an idea…" : screen.view.tab === "draft" ?
+                    "Tap to handwrite a draft…" : "Tap to handwrite a post for " + screen.view.selected + "…"
                 font.family: screen.app.sans
                 font.pixelSize: 38 * screen.u
                 color: screen.app.muted

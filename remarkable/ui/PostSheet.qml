@@ -20,6 +20,11 @@ Rectangle {
     property int tagPage: 0
     property bool keys: true
     property bool writing: false
+    property string markerId: ""
+    property bool markerUnavailable: false
+    property string conversionId: ""
+    readonly property bool converting: conversionId !== ""
+    property string conversionError: ""
     property bool loading: false
     property bool saving: false
     property string error: ""
@@ -27,7 +32,7 @@ Rectangle {
     readonly property bool tooLong: entry.length > view.maxPost
     readonly property bool changedElsewhere: !!post && !view.rows.some(r => r.id === post.id && r.date === post.date && r.text === post.text && r.inkId === post.inkId)
     readonly property bool copyInk: changedElsewhere && ink.points > 0 && ink.modified
-    readonly property bool canSave: !loading && !saving && (!changedElsewhere || copyInk) && !tooLong &&
+    readonly property bool canSave: !loading && !saving && !converting && (!changedElsewhere || copyInk) && !tooLong &&
         (ink.points > 0 || !!entry.text.trim() || (!!form && !!form.clearable) || (!!post && !post.text && !post.inkId))
     readonly property string warning: error || (copyInk ? "Post changed elsewhere. Save your handwriting as a new draft." :
         changedElsewhere ? "Post changed elsewhere. Reopen to see changes." :
@@ -37,10 +42,28 @@ Rectangle {
     color: "white"
 
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
+            inbox.visible = false;
+            stopConversion();
             entry.focus = false;
+        }
     }
 
+    function stopConversion() {
+        if (converting) {
+            app.send("stopConversion");
+            conversionId = "";
+        }
+    }
+    function convert() {
+        if (converting || locked || !ink.hasSelection || ink.drawing)
+            return;
+        conversionError = "";
+        conversionId = String(Date.now());
+        const box = ink.selection;
+        app.send("convert", { id: conversionId, selection: { strokes: ink.strokes,
+            box: { x: box.x, y: box.y, width: box.width, height: box.height } } });
+    }
     function stageLabel(key) {
         return key.charAt(0).toUpperCase() + key.slice(1);
     }
@@ -86,8 +109,69 @@ Rectangle {
             app.send("ink", { post: { listId: view.listId, date: date, id: row.id, inkId: row.inkId } });
     }
 
+    // Keep a short-lived subscription only while this writable pad is onscreen.
+    // Map to the Qt window so any parent offset and AppLoad scaling are included.
+    Timer {
+        id: markerLease
+        interval: 900
+        repeat: true
+        triggeredOnStart: true
+        running: ink.visible && ink.enabled && !!sheet.Window.window && sheet.Window.window.visible &&
+                 Qt.application.state === Qt.ApplicationActive
+        onRunningChanged: {
+            if (!running && sheet.markerId) {
+                const id = sheet.markerId;
+                sheet.markerId = "";
+                ink.markerReady = false;
+                sheet.markerUnavailable = false;
+                sheet.app.send("marker", { id: id });
+            }
+        }
+        onTriggered: {
+            if (!sheet.markerId)
+                sheet.markerId = String(Date.now());
+            if (sheet.markerUnavailable)
+                return;
+            const win = sheet.Window.window;
+            const a = ink.mapToItem(null, 0, 0);
+            const b = ink.mapToItem(null, ink.width, ink.height);
+            sheet.app.send("marker", { paper: {
+                id: sheet.markerId, left: a.x / win.width, top: a.y / win.height,
+                width: (b.x - a.x) / win.width, height: (b.y - a.y) / win.height
+            } });
+        }
+    }
     Connections {
         target: sheet.app
+        function onTranscript(result) {
+            if (!sheet.visible || !sheet.converting || result.id !== sheet.conversionId)
+                return;
+            if (result.error || !result.text) {
+                sheet.conversionError = result.error || "No words found. Try a different selection.";
+                sheet.conversionId = "";
+                return;
+            }
+            const append = (entry.text.trim() ? "\n\n" : "") + result.text;
+            if (entry.length + append.length > sheet.view.maxPost) {
+                sheet.conversionError = "Not enough text space. Select fewer words.";
+                sheet.conversionId = "";
+                return;
+            }
+            // Keep all original ink and let the writer edit the text before saving.
+            entry.insert(entry.length, append);
+            entry.cursorPosition = entry.length;
+            keyboard.shift = false;
+            ink.clearSelection();
+            sheet.switchMode(false);
+            sheet.conversionId = "";
+        }
+        function onMarkerData(packet) {
+            if (!markerLease.running || packet.id !== sheet.markerId)
+                return;
+            sheet.markerUnavailable = !packet.ready;
+            ink.markerReady = packet.ready;
+            ink.receiveMarker(packet.events);
+        }
         function onPageForm(input) {
             if (sheet.pageMode)
                 sheet.openForm(input);
@@ -181,8 +265,15 @@ Rectangle {
         app: sheet.app
         x: sheet.pad - 28 * sheet.u
         y: 24 * sheet.u
-        label: sheet.viewOnly ? "Done" : "Cancel"
-        onTapped: sheet.visible = false
+        label: sheet.converting ? "Stop" : ink.selecting ? "← Pen" : sheet.viewOnly ? "Done" : "Cancel"
+        onTapped: {
+            if (sheet.converting)
+                sheet.stopConversion();
+            else if (ink.selecting)
+                ink.clearSelection();
+            else
+                sheet.visible = false;
+        }
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -253,7 +344,7 @@ Rectangle {
             y: -paper.page * paper.height
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
-            readOnly: sheet.locked
+            readOnly: sheet.locked || inbox.visible
             // A steady caret avoids flashing the e-ink panel while the writer pauses.
             cursorDelegate: Rectangle { width: Math.max(2, 3 * sheet.u); color: sheet.app.ink }
             color: sheet.app.ink
@@ -267,7 +358,9 @@ Rectangle {
         x: paper.x
         y: paper.y
         width: paper.width
-        enabled: sheet.allowInk
+        enabled: sheet.allowInk && !sheet.converting
+        onSelectionChanged: sheet.conversionError = ""
+        onSelectingChanged: sheet.conversionError = ""
         allowTouch: sheet.app.touchInk
         spec: sheet.view.ink
         visible: sheet.writing && !sheet.loading
@@ -276,21 +369,25 @@ Rectangle {
         visible: sheet.writing
         x: sheet.pad
         y: ink.y + ink.height + 20 * sheet.u
-        width: ink.width - 320 * sheet.u
+        width: ink.width - (ink.selecting ? 0 : 320 * sheet.u)
         wrapMode: Text.Wrap
-        text: sheet.warning || (sheet.loading ? "Loading handwriting…" :
+        text: sheet.warning || sheet.conversionError || (sheet.converting ? "Converting selected handwriting… Tap Stop to cancel." :
+            ink.selecting ? (ink.hasSelection ? "Convert sends only the boxed ink to Claude. API charges may apply." :
+                "Drag a box around words with the Marker or a finger, or tap Select all.") :
+            sheet.loading ? "Loading handwriting…" :
             !sheet.allowInk ? "Read-only handwriting" :
             ink.full ? "Page full. Erase a stroke or save this page." :
             ink.erasing ? "Touch a stroke to erase it." :
             ink.allowTouch ? "Touch is enabled. Keep your palm off the writing area." :
-            entry.length ? "Your typing and handwriting will be saved together." :
-            "Write with the Marker. Enable touch if strokes are missed.")
+            sheet.markerUnavailable ? "Marker unavailable. Use Touch on or reopen the pad." :
+            ink.markerReady ? (entry.length ? "Marker ready. Text and ink will be saved together." : "Marker ready. Write on the lines above.") :
+            "Write with the Marker or turn on touch.")
         color: sheet.warning || ink.full ? sheet.app.ink : sheet.app.muted
         font.family: sheet.app.sans
         font.pixelSize: 32 * sheet.u
     }
     Tap {
-        visible: sheet.writing && sheet.allowInk
+        visible: sheet.writing && sheet.allowInk && !ink.selecting
         app: sheet.app
         x: ink.x + ink.width - width
         anchors.verticalCenter: ink.bottom
@@ -300,16 +397,39 @@ Rectangle {
         onTapped: sheet.app.touchInk = !sheet.app.touchInk
     }
     Row {
-        visible: sheet.writing
-        enabled: !sheet.loading
+        visible: sheet.writing && !ink.selecting
+        enabled: !sheet.loading && !ink.markerDown
         x: sheet.pad
         y: tools.y
         spacing: 20 * sheet.u
-        Tap { app: sheet.app; width: 260 * sheet.u; visible: sheet.allowInk; label: "Pen"; boxed: true; strong: !ink.erasing; onTapped: ink.erasing = false }
-        Tap { app: sheet.app; width: 260 * sheet.u; visible: sheet.allowInk; label: "Eraser"; boxed: true; strong: ink.erasing; onTapped: ink.erasing = true }
-        Tap { app: sheet.app; width: 260 * sheet.u; visible: sheet.allowInk; label: "Undo"; enabled: ink.undoStack.length > 0; onTapped: ink.undo() }
-        Tap { app: sheet.app; width: 260 * sheet.u; visible: sheet.allowInk; label: "Redo"; enabled: ink.redoStack.length > 0; onTapped: ink.redo() }
-        Tap { app: sheet.app; width: 372 * sheet.u; label: sheet.locked ? "View text" : "Keyboard"; boxed: true; onTapped: sheet.switchMode(false) }
+        Tap { app: sheet.app; width: 210 * sheet.u; visible: sheet.allowInk; label: "Pen"; boxed: true; strong: !ink.erasing; onTapped: ink.erasing = false }
+        Tap { app: sheet.app; width: 222 * sheet.u; visible: sheet.allowInk; label: "Eraser"; boxed: true; strong: ink.erasing; onTapped: ink.erasing = true }
+        Tap { app: sheet.app; width: 206 * sheet.u; visible: sheet.allowInk; label: "Undo"; enabled: ink.undoStack.length > 0; onTapped: ink.undo() }
+        Tap { app: sheet.app; width: 206 * sheet.u; visible: sheet.allowInk; label: "Redo"; enabled: ink.redoStack.length > 0; onTapped: ink.redo() }
+        Tap {
+            app: sheet.app
+            width: 234 * sheet.u
+            visible: sheet.allowInk && !sheet.locked
+            enabled: ink.points > 0
+            label: "Select"
+            boxed: true
+            onTapped: {
+                ink.erasing = false;
+                sheet.conversionError = "";
+                ink.selecting = true;
+            }
+        }
+        Tap { app: sheet.app; width: 314 * sheet.u; label: sheet.locked ? "View text" : "Keyboard"; boxed: true; onTapped: sheet.switchMode(false) }
+    }
+    Row {
+        visible: sheet.writing && ink.selecting
+        enabled: !sheet.converting && !ink.drawing
+        x: sheet.pad
+        y: tools.y
+        spacing: 26 * sheet.u
+        Tap { app: sheet.app; width: 420 * sheet.u; label: "Back to pen"; boxed: true; onTapped: ink.clearSelection() }
+        Tap { app: sheet.app; width: 420 * sheet.u; label: "Select all"; boxed: true; onTapped: ink.selectAll() }
+        Tap { app: sheet.app; width: 600 * sheet.u; label: sheet.converting ? "Converting…" : "Convert"; enabled: ink.hasSelection; boxed: true; strong: true; onTapped: sheet.convert() }
     }
     Item {
         id: tools
@@ -329,7 +449,7 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             x: handwrite.visible ? handwrite.width + 28 * sheet.u : 0
-            width: (paper.pages > 1 ? 560 * sheet.u : pasteText.visible ? pasteText.x - 16 * sheet.u : 1080 * sheet.u) - x
+            width: (paper.pages > 1 ? 560 * sheet.u : openInbox.visible ? openInbox.x - 16 * sheet.u : 1080 * sheet.u) - x
             text: sheet.warning || (pasteText.emptyClipboard ? "No text to paste." : "") || (sheet.locked ? (sheet.form ? sheet.form.readOnly : sheet.post.readOnly) :
                 entry.length + (entry.length === 1 ? " character" : " characters"))
             color: sheet.tooLong || sheet.changedElsewhere ? sheet.app.ink : sheet.app.muted
@@ -349,6 +469,22 @@ Rectangle {
                 font.pixelSize: 30 * sheet.u
             }
             Tap { app: sheet.app; label: "→"; enabled: paper.page + 1 < paper.pages; onTapped: paper.turn(1) }
+        }
+        Tap {
+            id: openInbox
+            app: sheet.app
+            anchors.right: pasteText.visible ? pasteText.left : keyboardToggle.left
+            anchors.rightMargin: 12 * sheet.u
+            visible: !sheet.locked
+            enabled: !sheet.loading && !sheet.changedElsewhere
+            label: "Inbox"
+            boxed: true
+            onTapped: {
+                if (entry.inputMethodComposing)
+                    Qt.inputMethod.commit();
+                entry.focus = false;
+                inbox.load(0);
+            }
         }
         Tap {
             id: pasteText
@@ -473,5 +609,20 @@ Rectangle {
             entry.insert(entry.cursorPosition, "\n");
             shift = true;
         }
+    }
+    NotebookInbox {
+        id: inbox
+        app: sheet.app
+        anchors.fill: parent
+        existing: entry.text
+        limit: sheet.view.maxPost
+        onInsertText: value => {
+            if (sheet.locked || sheet.changedElsewhere || !inbox.canInsert)
+                return;
+            entry.insert(entry.length, value);
+            entry.cursorPosition = entry.length;
+            keyboard.shift = false;
+        }
+        onDismissed: if (sheet.visible && !sheet.locked) entry.forceActiveFocus()
     }
 }

@@ -194,6 +194,7 @@ export function pageBook(d: AppData, at: Location, now: Date) {
     b.caption = 'Using badumching on paper'
     for (const [title, body] of [
       ['Write', 'Tap Handwrite or the open lines on Social. Use Touch on if your pen registers as touch.'],
+      ['Inbox', 'Convert words in a reMarkable notebook named Badumching Inbox. Close it, then tap Inbox in the text editor.'],
       ['Save', 'Tap Add or Save before leaving the editor. Changes sync when connected.'],
       ['Plan the week', 'Open a day, then Edit for notes, goal links and handwriting.'],
       ['Pages', 'Find searches names across folders. Open ••• to rename a page or move it into a folder.'],

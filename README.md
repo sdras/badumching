@@ -1,51 +1,52 @@
 # Badumching
 
-This is an app designed to help me with my weekly productivity, calendaring, gantt charts, etc.
+Plan a week, keep a journal, draft social posts, and organize projects in documents, lists, boards, and Gantt charts. Start in a browser. Add Supabase to share the planner across devices, including a reMarkable Paper Pro.
 
-## Sync with Supabase (optional)
+**[Install the Paper Pro app](remarkable/README.md#install)** · **[Update an existing tablet](remarkable/README.md#update-the-tablet-app)** · **[Sign in with a magic link](remarkable/README.md#sign-in-on-the-tablet)**
 
-Out of the box everything lives in this browser's localStorage. To keep the planner the same across devices:
+## Run the web app
 
-1. Create a Supabase project and run `supabase/schema.sql` in its SQL editor. It makes one `planners` table (one JSON document per user, row-level security on) and turns on Realtime for it. Then run `supabase/storage.sql`, which makes the `covers` bucket where uploaded cover images live (each user writes only inside their own folder; images are readable by link).
-2. Enable the Email provider under Authentication → Providers (magic links are on by default).
-3. Copy `.env.example` to `.env.local` and paste the project URL and publishable key from Project Settings → API Keys (an older project's anon key works too, as `VITE_SUPABASE_ANON_KEY`). Keep the secret key out of any `VITE_` variable. Restart `npm run dev`.
-4. In the app, open **Sync** at the bottom of the sidebar and enter your email. The link it sends signs you in.
+Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) 22 or newer with npm. In a terminal, run
 
-Uploaded cover images show immediately on the device that picked them and are uploaded to the `covers` bucket on the next sync, so other devices get a link rather than the image data. Whatever was on the device that signs in first becomes the synced copy. After that the newest save wins, every edit uploads about a second after you stop typing, and other open devices pick it up live. API keys you paste into settings (Anthropic, Unsplash) never leave the device.
-
-## On a reMarkable (optional)
-
-`remarkable/` is a companion app that puts the week on a reMarkable Paper Pro, kept in step by the same sync. It is separate from the web app; see `remarkable/README.md`.
-
----
-
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+git clone https://github.com/sdras/badumching.git
+cd badumching
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open the local URL that Vite prints, usually [http://localhost:5173](http://localhost:5173). Keep the terminal running. By default, the planner is stored in this browser’s local storage. Use the same browser profile and site address to return to it.
+
+## Sync with Supabase
+
+Sync is optional for a single browser and required for the tablet. If you already have a synced planner, use that same Supabase project and account. A new project starts a separate planner.
+
+1. In a new [Supabase project](https://supabase.com/dashboard), open **SQL Editor**. Paste and run [schema.sql](supabase/schema.sql) once, then [storage.sql](supabase/storage.sql). The first creates the planner table with row-level security and Realtime. The second creates a public bucket for cover images. Anyone with a cover’s URL can read it.
+2. Under **Authentication**, enable the Email provider. In [URL Configuration](https://supabase.com/docs/guides/auth/redirect-urls), set **Site URL** to the web app’s address and add it to **Redirect URLs**. For local development, use the address printed by Vite. For a deployed app, use its HTTPS origin and add any local development address you also use.
+3. Supabase’s default magic link works. To also send a code that can be typed directly on the tablet, add `<p>Your sign-in code is {{ .Token }}</p>` to **Authentication → Email Templates → Magic Link**, keeping the existing link. See [Supabase’s email template guide](https://supabase.com/docs/guides/auth/auth-email-templates) for both options.
+4. In the repository root, run `cp -n .env.example .env.local` to copy [the example settings](.env.example) without overwriting an existing file. Get the project URL and [publishable key](https://supabase.com/docs/guides/api/api-keys) from **Connect** in the dashboard. Replace the sample values below in `.env.local`.
+
+   ```dotenv
+   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
+   ```
+
+   For an older project, replace the publishable key line with `VITE_SUPABASE_ANON_KEY` and its legacy anon value. Never put a secret or service-role key in a `VITE_` variable. Keep `.env.local` out of Git.
+5. Restart the dev server with `Ctrl+C` and `npm run dev`. In the browser with the planner you want to keep, open **Settings → Sign in**, enter your email and select **Send code**. Use the code or open the email link in that browser. The first sign-in creates the cloud copy from this browser’s planner.
+6. Open **Settings → Logged in** and look for **Synced**. Choose **Sync now** to retry. With the same project and email on each device, edits sync automatically. Uploaded covers sync as links. Personal API keys entered in settings are excluded from planner sync.
+
+## reMarkable Paper Pro
+
+Follow the **[full installation guide](remarkable/README.md)** for developer mode, AppLoad, USB pairing, sign-in, and a two-way sync check. **Enabling developer mode factory-resets the tablet. Back up your notebooks first.**
+
+| Task | Run from the repository root |
+| --- | --- |
+| Install after setup | `./remarkable/deploy.sh you@example.com` |
+| Sign in when the email only has a link | `./remarkable/Sign-in-to-badumching.command` |
+| Install the current checkout on a configured tablet | `./remarkable/Update-badumching.command` |
+
+For everyday sync, open badumching on the tablet with Wi-Fi connected. The update script replaces the app and keeps the existing configuration and planner.
+
+## Development
+
+Run `npm test` for the web and tablet backend tests, `npm run lint` to check the code, and `npm run build` to generate the web app in `dist/`. Preview the production build with `npm run preview`. For tablet builds and installer tests, see [Working on the tablet app](remarkable/README.md#working-on-it).

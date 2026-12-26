@@ -11,9 +11,51 @@ Item {
     property bool historyClipped: false
     readonly property bool modified: historyClipped || undoStack.length > 0
     property bool erasing: false
+    property bool selecting: false
+    property point startCorner
+    property point endCorner
+    readonly property rect selection: Qt.rect(Math.min(startCorner.x, endCorner.x), Math.min(startCorner.y, endCorner.y),
+                                                Math.abs(endCorner.x - startCorner.x), Math.abs(endCorner.y - startCorner.y))
+    readonly property bool hasSelection: selecting && selection.width >= 8 && selection.height >= 8
+    function selectAll() {
+        selecting = true;
+        startCorner = Qt.point(0, 0);
+        endCorner = Qt.point(spec.size, spec.size);
+    }
+    function clearSelection() {
+        selecting = false;
+        startCorner = endCorner = Qt.point(0, 0);
+    }
     property int points: 0
     readonly property bool full: points >= spec.maxPoints || strokes.length >= spec.maxStrokes
-    readonly property bool drawing: pen.tracking
+    readonly property bool drawing: pen.tracking || markerDown
+    property bool markerReady: false
+    property bool markerDown: false
+    property bool eraserTip: false
+    function endMarker() {
+        markerDown = false;
+        eraserTip = false;
+    }
+    function receiveMarker(events) {
+        if (!visible || !enabled || !markerReady)
+            return;
+        for (const event of events) {
+            const kind = event[0];
+            if (kind === "up") {
+                endMarker();
+                continue;
+            }
+            if (kind === "pen" || kind === "eraser") {
+                pen.stop();
+                pen.started = false;
+                markerDown = true;
+                eraserTip = kind === "eraser";
+            }
+            if (markerDown)
+                pen.sample(event[1] * scaleFactor, event[2] * scaleFactor);
+        }
+    }
+    onMarkerReadyChanged: if (!markerReady) endMarker()
     property bool allowTouch: false
     // Completed ink is independent of the renderer. Repaint all tiles only
     // on a full replay (erase, undo, redo, resize or open).
@@ -26,6 +68,8 @@ Item {
     clip: true
 
     function reset(page) {
+        endMarker();
+        clearSelection();
         erasing = false;
         historyClipped = false;
         undoStack = [];
@@ -86,7 +130,7 @@ Item {
         const r = spec.width;
         for (let row = Math.max(0, Math.floor((Math.min(y, y2) - r) / t)); row <= Math.min(4, Math.floor((Math.max(y, y2) + r) / t)); ++row)
             for (let col = Math.max(0, Math.floor((Math.min(x, x2) - r) / t)); col <= Math.min(4, Math.floor((Math.max(x, x2) + r) / t)); ++col)
-                tiles.itemAt(row * 5 + col).requestPaint();
+                tiles.itemAt(row * 5 + col).queueStroke(strokes.length - 1);
     }
     Repeater {
         id: tiles
@@ -99,7 +143,17 @@ Item {
             height: width
             property int lastLine: -1
             property int offset: 0
+            // A burst of samples only needs one paint per tile. When the pen
+            // returns, skip all strokes written on other tiles in the meantime.
+            property int firstDirty: -1
+            function queueStroke(n) {
+                if (firstDirty >= 0)
+                    return;
+                firstDirty = n;
+                requestPaint();
+            }
             function redraw() {
+                firstDirty = 0;
                 lastLine = -1;
                 requestPaint();
             }
@@ -107,6 +161,8 @@ Item {
             onVisibleChanged: if (visible) redraw()
             onWidthChanged: redraw()
             onPaint: {
+                const fromLine = Math.max(0, lastLine, firstDirty);
+                firstDirty = -1;
                 const ctx = getContext("2d");
                 if (!ctx)
                     return;
@@ -119,7 +175,7 @@ Item {
                 ctx.strokeStyle = "black";
                 ctx.lineCap = "round";
                 ctx.lineJoin = "round";
-                for (let n = Math.max(0, lastLine); n < pad.strokes.length; ++n) {
+                for (let n = fromLine; n < pad.strokes.length; ++n) {
                     const line = pad.strokes[n];
                     const start = n === lastLine ? offset : 0;
                     if (start === line.length)
@@ -147,23 +203,46 @@ Item {
         }
     }
 
+    Rectangle {
+        visible: pad.hasSelection
+        x: pad.selection.x * pad.scaleFactor
+        y: pad.selection.y * pad.scaleFactor
+        width: pad.selection.width * pad.scaleFactor
+        height: pad.selection.height * pad.scaleFactor
+        color: "transparent"
+        border.width: Math.max(2, 4 * pad.scaleFactor)
+        border.color: "black"
+    }
+
     PenInput {
         id: pen
-        allowTouch: pad.allowTouch
+        // When native Marker events arrive, Qt must not duplicate them.
+        enabled: !pad.markerReady || pad.allowTouch || pad.selecting
+        allowTouch: pad.allowTouch || pad.selecting
         property bool started: false
         onBegin: (px, py) => {
+            if (pad.markerDown)
+                return;
             started = false;
             sample(px, py);
         }
-        onExtend: (px, py) => sample(px, py)
+        onExtend: (px, py) => { if (!pad.markerDown) sample(px, py); }
         function sample(px, py) {
             const x = Math.round(px / pad.scaleFactor);
             const y = Math.round(py / pad.scaleFactor);
+            if (pad.selecting) {
+                const corner = Qt.point(Math.min(pad.spec.size, Math.max(0, x)), Math.min(pad.spec.size, Math.max(0, y)));
+                if (!started)
+                    pad.startCorner = corner;
+                pad.endCorner = corner;
+                started = true;
+                return;
+            }
             if (x < 0 || x > pad.spec.size || y < 0 || y > pad.spec.size) {
                 started = false;
                 return;
             }
-            if (pad.erasing) {
+            if (pad.erasing || pad.eraserTip) {
                 const kept = pad.strokes.filter(line => !pad.touches(line, x, y));
                 if (kept.length === pad.strokes.length)
                     return;

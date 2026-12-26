@@ -13,6 +13,9 @@ Rectangle {
     signal postResult(bool saved)
     signal pageForm(var form)
     signal pageResult(string error)
+    signal markerData(var packet)
+    signal transcript(var result)
+    signal inboxPreview(var preview)
     function unloading() {
         // Ends the backend too; it sends anything still waiting before it exits.
         endpoint.terminate();
@@ -64,6 +67,12 @@ Rectangle {
                 root.pageForm(JSON.parse(contents));
             else if (type === 105)
                 root.pageResult(JSON.parse(contents).error);
+            else if (type === 106)
+                root.markerData(JSON.parse(contents));
+            else if (type === 107)
+                root.transcript(JSON.parse(contents));
+            else if (type === 108)
+                root.inboxPreview(JSON.parse(contents));
         }
     }
 
