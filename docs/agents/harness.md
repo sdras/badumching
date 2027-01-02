@@ -31,7 +31,7 @@ Run from the repo root unless noted. Touched-files forms preferred.
 - Lint: `npx oxlint <files>`
 - Typecheck or build: `npm run build`
 - Unit tests (one file): `npx vitest run <file> --maxWorkers=2`
-- Full local CI: `npm run lint && npm run build && npm test` (no GitHub Actions)
+- Full local CI: `npm run lint && npm run build && npm test` (also runs in `.github/workflows/ci.yml`)
 - MCP server (from `server/`): `npm run typecheck && npm test && npm run build`
 - Heavy-command limits: `--maxWorkers=2` for vitest
 
@@ -53,7 +53,7 @@ Run from the repo root unless noted. Touched-files forms preferred.
 - Review record: harness default
 - Extra review lanes: design changes checked against `DESIGN.md`
 - PR screenshots host: `pr-assets` orphan branch
-- CI on PRs: no (local full CI is the gate)
+- CI on PRs: `.github/workflows/ci.yml` (`checks` + arm64 image smoke tests)
 
 ## Deploy
 

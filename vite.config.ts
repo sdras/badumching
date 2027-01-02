@@ -13,8 +13,8 @@ export default defineConfig({
     // As in production (deploy/Caddyfile): the MCP server shares the app's address.
     proxy: Object.fromEntries(['/mcp', '/push/', '/.well-known/oauth-protected-resource'].map((path) => [path, 'http://localhost:3000'])),
   },
-  // Worktree copies under .claude/ are other branches; their tests are not this checkout's.
-  test: { exclude: [...configDefaults.exclude, '.claude/**'] },
+  // Worktree copies under .claude/ and harness skill templates under .agents/ are not this checkout's tests.
+  test: { exclude: [...configDefaults.exclude, '.claude/**', '.agents/**'] },
   build: {
     // Old enough that a two-year-old iPhone still parses the bundle: newer syntax is lowered
     // by esbuild, and regex features WebKit gained later are deferred to runtime.

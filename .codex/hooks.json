@@ -12,6 +12,46 @@
             "statusMessage": "Checking UI changes"
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/format-on-edit.sh\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/stack-nestjs/hooks/stack-hint.sh\" nestjs",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/stack-postgres/hooks/stack-hint.sh\" postgres",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/stack-react/hooks/stack-hint.sh\" react",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -23,6 +63,48 @@
             "commandWindows": "if exist \".agents/skills/impeccable/scripts/impeccable.cmd\" (\".agents/skills/impeccable/scripts/impeccable.cmd\" hook & exit /b)",
             "timeout": 30,
             "statusMessage": "Design deep pass"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/done-gate.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/session-contract.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/guard-bash.sh\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/dev-server-guard.sh\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"/Users/samsonnegedu/Downloads/Codebases/harness/plugins/core/hooks/secret-scan.sh\"",
+            "timeout": 30
           }
         ]
       }
