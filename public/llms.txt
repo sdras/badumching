@@ -27,7 +27,9 @@ In browsers with WebMCP, the page registers these tools on document.modelContext
   set_day_capacity (weekday and weekend hours), set_goal_time (goal time per day, work hours);
   plan_goal refuses to overfill a day unless allow_overfill is true;
 - Triage: get_stale (open to-dos carried over week after week, longest first, with room today; walk through them
-  with move_item, complete_item and delete_item)
+  with move_item, complete_item and delete_item),
+  get_upcoming_deadlines (open to-dos due in the next N days plus items marked waiting-on),
+  set_item_waiting (mark or clear an open to-do as waiting on someone with an optional follow-up date)
   add_items takes a goal for each item too. Goals are Goal blocks on any page marked "Use for goals"; more than one page can be,
   and when two pages each have a goal with the same name, name the page too ("Launch on Q4 plan").
   (open_view also takes "review": the weekly review of last week, with what got done and what rolled into Notes)

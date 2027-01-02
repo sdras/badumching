@@ -488,6 +488,7 @@ describe('daily tools', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 22, 19, 0)) // Tuesday evening
+    useStore.setState((s) => ({ data: { ...s.data, week: { ...s.data.week, start: '2026-12-21' } } }))
     useStore.getState().addList('Goals', 'doc', { goals: true, items: [{ id: 'g1', type: 'goal', text: 'Pass B1', target: '2027-03-01', children: [{ id: 'rw', type: 'reward', text: 'Move to Berlin' }] } as Block] })
   })
   afterEach(() => vi.useRealTimers())
@@ -540,6 +541,7 @@ describe('close_day check-in', () => {
   it('asks for the mood, and records it when given', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 22, 19, 0))
+    useStore.setState((s) => ({ data: { ...s.data, week: { ...s.data.week, start: '2026-12-21' } } }))
     try {
       expect(await call('close_day', {})).toMatch(/No check-in yet: ask how the day went/)
       await call('close_day', { mood: 'ok', confirmed: true })
@@ -566,5 +568,38 @@ describe('goal status', () => {
     await call('set_goal_status', { goal: 'Pass B1', status: 'active' })
     expect(goalBlock('g1').achieved).toBeUndefined()
     expect(activeGoal(data(), '2026-12-21')?.id).toBe('g1')
+  })
+})
+
+describe('upcoming deadlines and waiting state', () => {
+  it('marks an item waiting on someone with a follow-up date and lists upcoming deadlines', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2027, 0, 5, 10, 0))
+    try {
+      useStore.getState().addList('Goals', 'doc', {
+        goals: true,
+        items: [
+          { id: 'g1', type: 'goal', text: 'M.Sc. CS' } as Block,
+          { id: 's1', type: 'todo', text: 'Request transcript', due: '2027-01-09', goalId: 'g1' } as Block,
+          { id: 's2', type: 'todo', text: 'Reference letter', goalId: 'g1' } as Block,
+        ],
+      })
+      const msg = await call('set_item_waiting', { item: 'Reference letter', where: 'Goals', waitingOn: 'Dr. Mensah', followUp: '2027-01-08' })
+      expect(msg).toContain('Dr. Mensah')
+      // Updating waitingOn without followUp preserves existing followUp.
+      const updated = await call('set_item_waiting', { item: 'Reference letter', where: 'Goals', waitingOn: 'Prof. Mensah' })
+      expect(updated).toContain('2027-01-08')
+      const out = await call('get_upcoming_deadlines', { days: 14 })
+      expect(out).toContain('Request transcript')
+      expect(out).toContain('in 4d')
+      expect(out).toContain('Prof. Mensah')
+
+      await call('set_item_waiting', { item: 'Reference letter', where: 'Goals', waitingOn: '' })
+      expect(await call('get_upcoming_deadlines', { days: 14 })).not.toContain('Prof. Mensah')
+      // Non-todo cannot be marked waiting.
+      await expect(call('set_item_waiting', { item: 'M.Sc. CS', where: 'Goals', waitingOn: 'Someone' })).rejects.toThrow(/not a to-do/)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

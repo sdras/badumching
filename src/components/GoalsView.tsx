@@ -1,17 +1,25 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { newBlock, useStore } from '../store'
 import { goals } from '../goals'
 import { cssUrl, goalBoard } from '../board'
 import { toISODate } from '../week'
 import { GoalsRoadmap } from './GoalsRoadmap'
-import { roadmap as buildRoadmap, windowLabel } from '../roadmap'
+import { roadmap as buildRoadmap, windowLabel, type RoadmapZoom } from '../roadmap'
+
+const ZOOMS: [RoadmapZoom, string, string][] = [
+  ['12w', '12w', '12 weeks'],
+  ['6m', '6m', '6 months'],
+  ['12m', '12m', '12 months'],
+]
 
 /** Every goal as a vision-board tile: cover, why, how far along. Closest to done first. Tap opens its board. */
 export function GoalsView({ roadmap }: { roadmap?: boolean }) {
   const data = useStore((s) => s.data)
   const setView = useStore((s) => s.setView)
+  const [zoom, setZoom] = useState<RoadmapZoom>('12w')
   const today = toISODate(new Date())
   const all = goals(data)
+  const roadmapData = all.length > 0 && roadmap ? buildRoadmap(data, today, zoom) : undefined
   const boards = new Map(all.map((g) => [g.id, goalBoard(data, g.id, today)]))
   const steps = (id: string) => {
     const b = boards.get(id)
@@ -50,11 +58,20 @@ export function GoalsView({ roadmap }: { roadmap?: boolean }) {
           <h1>Goals</h1>
           {all.length > 0 && (
             <p className="goals-summary">
-              {roadmap ? `${active.length} running${groups[1][1].length ? `, ${groups[1][1].length} paused` : ''} · ${windowLabel(buildRoadmap(data, today))}` : summary}
+              {roadmapData ? `${active.length} running${groups[1][1].length ? `, ${groups[1][1].length} paused` : ''} · ${windowLabel(roadmapData)}` : summary}
             </p>
           )}
         </div>
         <div className="goals-actions">
+          {all.length > 0 && roadmap && (
+            <div className="gr-zoom" role="group" aria-label="Roadmap zoom">
+              {ZOOMS.map(([z, label, aria]) => (
+                <button key={z} type="button" className={zoom === z ? 'active' : undefined} aria-label={aria} aria-pressed={zoom === z} onClick={() => setZoom(z)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {all.length > 0 && (
             <div className="gr-switch" role="group" aria-label="Show goals as">
               <button className={roadmap ? undefined : 'active'} aria-pressed={!roadmap} onClick={() => setView({ name: 'goals' })}>
@@ -70,8 +87,8 @@ export function GoalsView({ roadmap }: { roadmap?: boolean }) {
           </button>
         </div>
       </header>
-      {all.length > 0 && roadmap ? (
-        <GoalsRoadmap />
+      {roadmapData ? (
+        <GoalsRoadmap zoom={zoom} data={roadmapData} />
       ) : all.length === 0 ? (
         <div className="goals-empty">
           <p>What are you working toward? A certificate, a move, a degree, a race.</p>

@@ -139,7 +139,7 @@ export class PushSender {
       if (sent.has(nudge.key) || (counted && count >= DAILY_CAP)) continue
       if (!(await this.store.claim(userId, nudge.key, counted))) continue
       if (counted) count++
-      await this.send(userId, { title: nudge.title, body: nudge.body, tag: nudge.key, url: link(nudge.goalId) }, devices)
+      await this.send(userId, { title: nudge.title, body: nudge.body, tag: nudge.key, url: nudge.url ?? link(nudge.goalId) }, devices)
     }
   }
 }

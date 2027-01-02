@@ -57,20 +57,68 @@ export function orderDays(days: Iterable<RoutineDay>): RoutineDay[] {
   return ROUTINE_DAYS.filter((d) => chosen.has(d))
 }
 
-/** The days a routine comes back on, in week order. */
+/** The days a routine comes back on, in week order (for weekly repeats). */
 export function routineDays(r: Routine): RoutineDay[] {
-  return r.repeat === 'custom' ? orderDays(r.days ?? []) : [...WEEKDAY_KEYS]
+  if (r.repeat === 'custom' || r.repeat === 'biweekly') return orderDays(r.days ?? [])
+  if (r.repeat === 'monthly' || r.repeat === 'yearly') return []
+  return [...WEEKDAY_KEYS]
 }
 
-/** How a routine repeats, for a badge or a reply: "every weekday", "every Wednesday", "on Mon, Wed, weekend", "every day". */
+const dayColOf = (d: Date): RoutineDay => {
+  const dow = d.getDay()
+  return dow === 0 || dow === 6 ? 'weekend' : (WEEKDAY_KEYS[dow - 1] as RoutineDay)
+}
+
+/** Which columns of the week starting `start` (Monday ISO) a routine should land on. */
+export function routineDaysForWeek(r: Routine, start: string): RoutineDay[] {
+  if (r.repeat === 'weekdays') return [...WEEKDAY_KEYS]
+  if (r.repeat === 'custom') return orderDays(r.days ?? [])
+  if (r.repeat === 'biweekly') {
+    const anchor = r.intervalStart ? parseISODate(weekStart(parseISODate(r.intervalStart))) : parseISODate('2026-01-05')
+    const cur = parseISODate(start)
+    const weeksDiff = Math.round((cur.getTime() - anchor.getTime()) / (7 * 86_400_000))
+    if (Math.abs(weeksDiff) % 2 !== 0) return []
+    const days = orderDays(r.days ?? [])
+    return days.length ? days : ['mon']
+  }
+  if (r.repeat === 'monthly') {
+    const targetDay = Math.max(1, Math.min(31, Math.round(r.dayOfMonth ?? 1)))
+    const cols = new Set<RoutineDay>()
+    for (let i = 0; i < 7; i++) {
+      const d = dayDate(start, i)
+      const lastOfMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+      if (d.getDate() === Math.min(targetDay, lastOfMonth)) cols.add(dayColOf(d))
+    }
+    return orderDays(cols)
+  }
+  if (r.repeat === 'yearly' && r.monthDay && /^\d{2}-\d{2}$/.test(r.monthDay)) {
+    const cols = new Set<RoutineDay>()
+    for (let i = 0; i < 7; i++) {
+      const d = dayDate(start, i)
+      if (toISODate(d).slice(5) === r.monthDay) cols.add(dayColOf(d))
+    }
+    return orderDays(cols)
+  }
+  return []
+}
+
+/** How a routine repeats, for a badge or a reply: "every weekday", "every 2 weeks", "monthly on day 1", etc. */
 export function repeatLabel(r: Routine): string {
+  const dayName = (d: RoutineDay) => (d === 'weekend' ? 'weekend' : WEEKDAYS.find((w) => w.key === d)!.label)
+  if (r.repeat === 'monthly') return `monthly on day ${Math.max(1, Math.min(31, Math.round(r.dayOfMonth ?? 1)))}`
+  if (r.repeat === 'yearly') return r.monthDay ? `yearly on ${r.monthDay}` : 'yearly'
+  if (r.repeat === 'biweekly') {
+    const days = orderDays(r.days ?? [])
+    if (days.length === 1) return `every 2 weeks on ${dayName(days[0])}`
+    if (days.length > 1) return `every 2 weeks on ${days.map((d) => (d === 'weekend' ? 'weekend' : dayName(d).slice(0, 3))).join(', ')}`
+    return 'every 2 weeks'
+  }
   const days = routineDays(r)
   if (!days.length) return 'never'
   if (days.length === ROUTINE_DAYS.length) return 'every day'
   if (days.length === WEEKDAY_KEYS.length && !days.includes('weekend')) return 'every weekday'
-  const name = (d: RoutineDay) => (d === 'weekend' ? 'weekend' : WEEKDAYS.find((w) => w.key === d)!.label)
-  if (days.length === 1) return `every ${name(days[0])}`
-  return `on ${days.map((d) => (d === 'weekend' ? 'weekend' : name(d).slice(0, 3))).join(', ')}`
+  if (days.length === 1) return `every ${dayName(days[0])}`
+  return `on ${days.map((d) => (d === 'weekend' ? 'weekend' : dayName(d).slice(0, 3))).join(', ')}`
 }
 
 /** A fresh instance of a routine for one day; with a seed (the week and day), the same one on every device. */
@@ -91,7 +139,7 @@ export function stampRoutines(week: Week, routines: Routine[]): Week {
   if (!routines.length) return week
   const days = { ...week.days }
   for (const k of ROUTINE_DAYS) {
-    const missing = routines.filter((r) => routineDays(r).includes(k) && !days[k].some((b) => b.routineId === r.id))
+    const missing = routines.filter((r) => routineDaysForWeek(r, week.start).includes(k) && !days[k].some((b) => b.routineId === r.id))
     if (!missing.length) continue
     // After the calendar events, ahead of the day's other to-dos.
     let cut = 0
@@ -103,7 +151,7 @@ export function stampRoutines(week: Week, routines: Routine[]): Week {
 
 /** Take a routine off the days it no longer covers: open instances go, done ones stay as plain to-dos. */
 export function trimRoutine(week: Week, routine: Routine): Week {
-  const keep = new Set<DayKey>(routineDays(routine))
+  const keep = new Set<DayKey>(routineDaysForWeek(routine, week.start))
   const days = { ...week.days }
   for (const k of DAY_KEYS) {
     if (keep.has(k) || !days[k].some((b) => b.routineId === routine.id)) continue
@@ -171,8 +219,16 @@ function unfinishedTodos(blocks: Block[], seed: string): Block[] {
     const nested = b.children?.length ? unfinishedTodos(b.children, seed) : []
     if (b.eventId || b.routineId) return nested
     if (b.type === 'todo' && !b.done) {
+      // Blocked items waiting on someone else stay out of rollover nag counts until their follow-up passes.
+      const stillWaiting = !!b.waitingOn?.trim() && (!b.followUp || b.followUp >= seed)
       return [
-        { ...b, id: stableId(`carry:${b.id}:${seed}`), children: undefined, carried: true, carries: (b.carries ?? 0) + 1 },
+        {
+          ...b,
+          id: stableId(`carry:${b.id}:${seed}`),
+          children: undefined,
+          carried: !stillWaiting,
+          carries: stillWaiting ? (b.carries ?? 0) : (b.carries ?? 0) + 1,
+        },
         ...nested,
       ]
     }
@@ -182,17 +238,20 @@ function unfinishedTodos(blocks: Block[], seed: string): Block[] {
 
 /**
  * Fresh copies with completed to-dos removed; other block types survive, and
- * the to-dos still open have sat through one more rollover.
+ * the to-dos still open have sat through one more rollover (unless actively waiting on someone else).
  */
 function pruneDone(blocks: Block[], seed: string): Block[] {
   return blocks
     .filter((b) => !(b.type === 'todo' && b.done))
-    .map((b) => ({
-      ...b,
-      id: stableId(`keep:${b.id}:${seed}`),
-      carries: b.type === 'todo' ? (b.carries ?? 0) + 1 : b.carries,
-      children: b.children && pruneDone(b.children, seed),
-    }))
+    .map((b) => {
+      const stillWaiting = b.type === 'todo' && !!b.waitingOn?.trim() && (!b.followUp || b.followUp >= seed)
+      return {
+        ...b,
+        id: stableId(`keep:${b.id}:${seed}`),
+        carries: b.type === 'todo' ? (stillWaiting ? (b.carries ?? 0) : (b.carries ?? 0) + 1) : b.carries,
+        children: b.children && pruneDone(b.children, seed),
+      }
+    })
 }
 
 /**

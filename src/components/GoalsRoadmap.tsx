@@ -2,13 +2,13 @@ import { useState, type CSSProperties, type DragEvent, type KeyboardEvent } from
 import { useStore, type Loc } from '../store'
 import { parentOf } from '../board'
 import type { Goal } from '../goals'
-import { clashTitle, moveRank, pushedStages, roadmap, shortDate, WEEKS } from '../roadmap'
+import { clashTitle, moveRank, pushedStages, roadmap, shortDate, type Roadmap, type RoadmapZoom } from '../roadmap'
 import { toISODate } from '../week'
 
 const hours = (m: number) => `${Math.round((m / 60) * 2) / 2}h`
 
-/** Every running goal on one twelve-week timeline, ranked by drag, with the weekly load under it. */
-export function GoalsRoadmap() {
+/** Every running goal on one multi-zoom timeline (12w / 6m / 12m), ranked by drag, with the weekly load under it. */
+export function GoalsRoadmap({ zoom = '12w', data: prebuilt }: { zoom?: RoadmapZoom; data?: Roadmap }) {
   const data = useStore((s) => s.data)
   const setView = useStore((s) => s.setView)
   const updateBlock = useStore((s) => s.updateBlock)
@@ -16,9 +16,9 @@ export function GoalsRoadmap() {
   const [dragging, setDragging] = useState<string>()
   const [fixes, setFixes] = useState(false)
   const today = toISODate(new Date())
-  const r = roadmap(data, today)
+  const r = prebuilt ?? roadmap(data, today, zoom)
   const { clash } = r
-  // The goal-time line sits a little over halfway, as in the mock; a busier week raises the scale.
+  // The goal-time line sits a little over halfway; a busier week raises the scale.
   const top = Math.max((r.budget * 12) / 7, ...r.load.map((w) => w.minutes), 60)
 
   const loc = (g: Goal): Loc => ({ kind: 'list', listId: g.pageId })
@@ -75,7 +75,7 @@ export function GoalsRoadmap() {
       )}
 
       <div className="gr-card gr-desk">
-        <div className="gr-inner" style={{ '--weeks': WEEKS, '--today': `${r.today * 100}%` } as CSSProperties}>
+        <div className={'gr-inner' + (zoom !== '12w' ? ' wide' : '')} style={{ '--weeks': r.weekCount, '--today': `${r.today * 100}%` } as CSSProperties}>
           <div className="gr-row gr-head">
             <span className="gr-hint">Drag to rank · top goes first on Today</span>
             <div className="gr-weeks">
@@ -121,7 +121,11 @@ export function GoalsRoadmap() {
                 <span className="gr-rank">{row.rank ?? '–'}</span>
                 <button className="gr-title" onClick={() => setView({ name: 'goal', goalId: row.goal.id })}>
                   <b>{row.goal.name}</b>
-                  <span>{row.meta}</span>
+                  <span className="gr-meta-line">
+                    {row.meta}
+                    {!row.paused && <span className="gr-tag">{row.horizon === 'short' ? 'Short-term' : 'Long-term'}</span>}
+                    {!row.paused && row.quietDays >= 3 && <span className="gr-quiet">Quiet {row.quietDays}d</span>}
+                  </span>
                 </button>
               </div>
               <div className="gr-lane">
@@ -142,12 +146,17 @@ export function GoalsRoadmap() {
               <div className="gr-load-title">Load</div>
               <div className="gr-hint">Hours needed vs {hours(r.budget)} goal time</div>
             </div>
-            <div className="gr-load">
+            <div className={'gr-load' + (zoom !== '12w' ? ' dense' : '')}>
               <div className="gr-line" style={{ bottom: `${(r.budget / top) * 100}%` }} aria-hidden="true" />
               {r.load.map((w) => (
-                <div key={w.start} className={'gr-bar' + (w.over ? ' over' : '') + (w.past ? ' past' : '')}>
+                <div
+                  key={w.start}
+                  className={'gr-bar' + (w.over ? ' over' : '') + (w.past ? ' past' : '')}
+                  title={`${shortDate(w.start)}: ${w.minutes ? hours(w.minutes) : '0h'}`}
+                  aria-label={`${shortDate(w.start)}: ${w.minutes ? hours(w.minutes) : '0h'}`}
+                >
                   <div style={{ height: `${(w.minutes / top) * 100}%` }}>
-                    <span>{w.minutes ? hours(w.minutes) : ''}</span>
+                    <span>{zoom === '12w' && w.minutes ? hours(w.minutes) : ''}</span>
                   </div>
                 </div>
               ))}
@@ -172,7 +181,10 @@ export function GoalsRoadmap() {
                 ))}
               </span>
             )}
-            <span className="gr-hint">{row.now}</span>
+            <span className="gr-hint">
+              {row.now}
+              {!row.paused && row.quietDays >= 3 ? ` · Quiet ${row.quietDays}d` : ''}
+            </span>
           </button>
         ))}
       </div>

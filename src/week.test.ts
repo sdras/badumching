@@ -185,5 +185,52 @@ describe('routines on chosen days', () => {
     expect(repeatLabel({ ...gym, days: ['weekend'] })).toBe('every weekend')
     expect(repeatLabel(gym)).toBe('on Mon, Wed, weekend')
     expect(repeatLabel({ ...gym, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'weekend'] })).toBe('every day')
+    expect(repeatLabel({ id: 'r3', text: 'Rent', repeat: 'monthly', dayOfMonth: 1 })).toBe('monthly on day 1')
+    expect(repeatLabel({ id: 'r4', text: 'Review', repeat: 'biweekly', days: ['fri'] })).toBe('every 2 weeks on Friday')
+    expect(repeatLabel({ id: 'r5', text: 'Tax', repeat: 'yearly', monthDay: '04-15' })).toBe('yearly on 04-15')
+  })
+
+  it('stamps biweekly, monthly, and yearly routines only on matching weeks and days', () => {
+    const bi: Routine = { id: 'bi', text: 'Biweekly sync', repeat: 'biweekly', days: ['wed'], intervalStart: '2026-09-07' }
+    const mo: Routine = { id: 'mo', text: 'Pay rent', repeat: 'monthly', dayOfMonth: 10 }
+    const yr: Routine = { id: 'yr', text: 'Annual checkup', repeat: 'yearly', monthDay: '09-11' }
+    const w1 = stampRoutines(week('w1', '2026-09-07'), [bi, mo, yr])
+    expect(w1.days.wed.map((b) => b.routineId)).toEqual(['bi'])
+    expect(w1.days.thu.map((b) => b.routineId)).toEqual(['mo'])
+    expect(w1.days.fri.map((b) => b.routineId)).toEqual(['yr'])
+
+    const w2 = stampRoutines(week('w2', '2026-09-14'), [bi, mo, yr])
+    expect(w2.days.wed).toEqual([])
+    expect(w2.days.thu).toEqual([])
+    expect(w2.days.fri).toEqual([])
+
+    // Monthly day 31 clamps to Feb 28 in a non-leap year; biweekly without intervalStart anchors cleanly.
+    const moEnd: Routine = { id: 'mo31', text: 'Month end', repeat: 'monthly', dayOfMonth: 31 }
+    const febWeek = stampRoutines(week('w-feb', '2027-02-22'), [moEnd])
+    expect(febWeek.days.weekend.map((b) => b.routineId)).toEqual(['mo31'])
+  })
+
+  it('keeps waitingOn items out of rollover nag counts until their follow-up date passes', () => {
+    const past = week('w-old', '2026-01-05', {
+      mon: [
+        { id: 'w-still', type: 'todo', text: 'Waiting', done: false, waitingOn: 'Dr. M', followUp: '2099-01-01', carries: 1 },
+        { id: 'w-due', type: 'todo', text: 'Past follow-up', done: false, waitingOn: 'Alex', followUp: '2026-01-06', carries: 1 },
+      ],
+    })
+    const rolled = rolloverIfNeeded({
+      version: 1,
+      week: past,
+      archive: [],
+      lists: [],
+      folders: [],
+      routines: [],
+      settings: { accent: 'iris', theme: 'system' },
+    })
+    const still = rolled.week.days.notes.find((b) => b.text === 'Waiting')!
+    const due = rolled.week.days.notes.find((b) => b.text === 'Past follow-up')!
+    expect(still.carried).toBe(false)
+    expect(still.carries).toBe(1)
+    expect(due.carried).toBe(true)
+    expect(due.carries).toBe(2)
   })
 })

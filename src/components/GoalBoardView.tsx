@@ -400,6 +400,15 @@ export function GoalBoardView({ goalId }: { goalId: string }) {
             <section className="gb3-side-block" aria-labelledby="gb3-pull">
               <h2 id="gb3-pull" className="gb3-side-h">What pulls you forward</h2>
               <VisionStrip board={board} goalId={goal.id} goalLoc={loc} why={why ? plainText(why) : ''} />
+              {!goal.block.achieved && !goal.block.paused && (
+                <button
+                  type="button"
+                  className="ghost-btn gb3-refocus-btn"
+                  onClick={() => useStore.getState().openTodayRefocus()}
+                >
+                  Low energy today? Refocus on Today
+                </button>
+              )}
             </section>
           )}
         </aside>
@@ -850,6 +859,12 @@ function StepList({ steps, goalId, goalLoc, moveTo }: { steps: StepRef[]; goalId
           )}
         </button>
         <span className="gb2-step-text">{plainText(s.block.text)}</span>
+        {s.block.waitingOn && (
+          <span className="gb3-step-wait" title={s.block.followUp ? `Follow up ${formatDue(s.block.followUp)}` : undefined}>
+            Waiting on {s.block.waitingOn}
+            {s.block.followUp ? ` · ${formatDue(s.block.followUp)}` : ''}
+          </span>
+        )}
         {s.block.due && <span className={'gb3-step-due' + (!s.block.done && isOverdue(s.block.due) ? ' late' : '')}>{formatDue(s.block.due)}</span>}
         {!s.block.done && <PlanPill step={s} goalId={goalId} goalLoc={goalLoc} />}
         {s.block.minutes ? <span className="gb2-est">{formatMinutes(s.block.minutes)}</span> : null}
@@ -873,6 +888,13 @@ function StepList({ steps, goalId, goalLoc, moveTo }: { steps: StepRef[]; goalId
                   {s.block.due && <input type="time" value={dueTime(s.block.due)} aria-label={`Time for ${plainText(s.block.text)}`} onChange={(e) => updateBlock(s.loc, s.block.id, { due: withDue(dueDay(s.block.due!), e.target.value) }, s.parentId)} />}
                 </span>
               </label>
+              <WaitingEditor
+                key={s.block.id}
+                label={plainText(s.block.text)}
+                waitingOn={s.block.waitingOn}
+                followUp={s.block.followUp}
+                onSave={(waitingOn, followUp) => updateBlock(s.loc, s.block.id, { waitingOn, followUp }, s.parentId)}
+              />
               <button role="menuitem" className="danger gb2-menu-last" onClick={() => (deleteBlock(s.loc, s.block.id, s.parentId), close())}>
                 Delete step
               </button>
@@ -882,6 +904,76 @@ function StepList({ steps, goalId, goalLoc, moveTo }: { steps: StepRef[]; goalId
       </li>
     ))}
         </ul>
+  )
+}
+
+/** Controlled Waiting-on editor inside a step menu: commits on Enter or Save without losing edits on menu close. */
+function WaitingEditor({ label, waitingOn, followUp, onSave }: { label: string; waitingOn?: string; followUp?: string; onSave: (waitingOn?: string, followUp?: string) => void }) {
+  const [who, setWho] = useState(waitingOn ?? '')
+  const [date, setDate] = useState(followUp ?? '')
+  const commit = () => {
+    const trimmed = who.trim()
+    const nextWho = trimmed || undefined
+    const nextDate = nextWho ? date || undefined : undefined
+    if (nextWho === waitingOn && nextDate === followUp) return
+    onSave(nextWho, nextDate)
+  }
+  return (
+    <div className="gb2-menu-wait">
+      <div className="gb2-menu-wait-row">
+        <span>Waiting on</span>
+        <input
+          type="text"
+          placeholder="Person or reply"
+          value={who}
+          aria-label={`Waiting on for ${label}`}
+          onChange={(e) => setWho(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            }
+          }}
+        />
+      </div>
+      {who.trim() && (
+        <div className="gb2-menu-wait-row">
+          <span>Follow up</span>
+          <input
+            type="date"
+            value={date}
+            aria-label={`Follow-up date for ${label}`}
+            onChange={(e) => {
+              const next = e.target.value
+              setDate(next)
+              onSave(who.trim() || undefined, next || undefined)
+            }}
+          />
+        </div>
+      )}
+      {(who.trim() !== (waitingOn ?? '') || waitingOn) && (
+        <div className="gb2-menu-wait-btns">
+          {who.trim() !== (waitingOn ?? '') && (
+            <button type="button" className="link-btn" onClick={commit}>
+              Save
+            </button>
+          )}
+          {waitingOn && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setWho('')
+                setDate('')
+                onSave(undefined, undefined)
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

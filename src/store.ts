@@ -425,6 +425,10 @@ interface Store {
   focusAt: number | null
   /** Blocks selected via ⇧/⌘-click on their handles (session-only). */
   selected: BlockRef[]
+  /** Goal board requested Today to open in Low-energy Refocus mode (session-only UI state). */
+  refocusToday: boolean
+  openTodayRefocus(): void
+  clearTodayRefocus(): void
   setView(view: View): void
   /** Ask the sidebar to open Settings (or one of its connection panels); undefined clears the request. */
   requestPanel(panel?: PanelRequest): void
@@ -692,6 +696,9 @@ export const useStore = create<Store>((set, get) => {
 
   return {
     data: defaultData(),
+    refocusToday: false,
+    openTodayRefocus: () => set({ refocusToday: true, view: { name: 'today' } }),
+    clearTodayRefocus: () => set({ refocusToday: false }),
     replaceData: (data) => {
       // A document from elsewhere is not something to step back across.
       past.length = 0
@@ -970,10 +977,10 @@ export const useStore = create<Store>((set, get) => {
         const rescheduled = 'days' in patch
         if (rescheduled) {
           if (patch.days?.length) {
-            next.repeat = 'custom'
+            if (routine.repeat === 'weekdays' || routine.repeat === 'custom') next.repeat = 'custom'
             next.days = orderDays(patch.days)
           } else {
-            next.repeat = 'weekdays'
+            if (routine.repeat === 'weekdays' || routine.repeat === 'custom') next.repeat = 'weekdays'
             delete next.days
           }
         }

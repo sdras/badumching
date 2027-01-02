@@ -6,7 +6,8 @@ import type { PushKind } from '../types'
 
 const KINDS: [PushKind, string, string][] = [
   ['items', 'Timed to-dos and meetings', 'At their time'],
-  ['goals', 'Goal nudges', 'Morning and goal time'],
+  ['goals', 'Goal nudges', 'Morning, goal time and refocus'],
+  ['deadlines', 'Upcoming deadlines', '14d, 7d, 3d, 1d before and day of'],
   ['wins', 'Wins', 'When a phase is complete'],
   ['checkin', 'Evening check-in', 'After goal time'],
 ]

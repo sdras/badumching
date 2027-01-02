@@ -111,5 +111,16 @@ describe('windowLabel', () => {
   it('names the months shown, with the year once when it does not change', async () => {
     const { windowLabel } = await import('./roadmap')
     expect(windowLabel(roadmap(data(), '2027-01-25'))).toBe('Jan – Mar 2027')
+    expect(windowLabel(roadmap(data(), '2027-01-25', '6m'))).toBe('Jan – Jul 2027')
+    expect(windowLabel(roadmap(data(), '2027-01-25', '12m'))).toBe('Jan 2027 – Jan 2028')
+  })
+
+  it('supports 6m and 12m zoom with horizon and quietDays metadata', () => {
+    const r6 = roadmap(data(), '2027-01-25', '6m')
+    expect(r6.weeks).toHaveLength(26)
+    expect(r6.rows[0].horizon).toBe('long')
+    expect(r6.rows[0].quietDays).toBe(7)
+    const r12 = roadmap(data(), '2027-01-25', '12m')
+    expect(r12.weeks).toHaveLength(52)
   })
 })

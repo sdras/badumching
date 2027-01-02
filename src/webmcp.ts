@@ -3,7 +3,7 @@ import { DAY_KEYS, GOAL_MARKERS, goalMarkerOf } from './types'
 import { useSync } from './sync'
 import { newBlock, nextHue, useStore, type BlockRef, type Loc } from './store'
 import { ACCENTS } from './accents'
-import { canStartNextWeek, carryCount, dayDate, dealAcross, formatWeekRange, formatWeekShort, isWeekend, nextWeekStart, parseISODate, repeatLabel, reviewStats, routineDays, toISODate, weekdaysAhead, weekStart } from './week'
+import { canStartNextWeek, carryCount, dayDate, dealAcross, formatWeekRange, formatWeekShort, isWeekend, nextWeekStart, parseISODate, repeatLabel, reviewStats, routineDaysForWeek, toISODate, weekdaysAhead, weekStart } from './week'
 import {
   BEAT_KEYS,
   NEWSLETTER_LIKE,
@@ -42,7 +42,7 @@ import { goalWeeks, moodSummary, weekNotes } from './goalReview'
 import { checkinDue, checkinOn, clockOf, dateOfDay, dayKeyOf, dayShare, goalHabits, goalNotes } from './daily'
 import { type PlanDay } from './schedule'
 import { dayCapacity, nextDayWithRoom as nextDayWithRoomFor } from './capacity'
-import { parseDue } from './due'
+import { formatDue, parseDue, upcomingDue, waitingItems } from './due'
 import { describeBalance, goalBalance, goalById, goals as goalsOf, goalsPages, goalStats, readout, weekAlignment, weekLinks, type Goal } from './goals'
 
 /**
@@ -2233,7 +2233,7 @@ const RAW_SPECS: ToolSpec[] = [
       return data.routines
         .map((r) => {
           const goal = goalById(data, r.goalId)
-          const instances = routineDays(r).flatMap((d) => data.week.days[d].filter((b) => b.routineId === r.id))
+          const instances = routineDaysForWeek(r, data.week.start).flatMap((d) => data.week.days[d].filter((b) => b.routineId === r.id))
           const done = instances.filter((b) => b.done).length
           return `↻ ${plain(r.text)}${r.minutes ? ` (${formatMinutes(r.minutes)})` : ''}${goal ? ` [goal: ${goal.label}]` : ''} · ${repeatLabel(r)} · this week ${done} of ${instances.length} done (id ${shortId(r.id)})`
         })
@@ -3671,6 +3671,83 @@ const RAW_SPECS: ToolSpec[] = [
         (after.settings.calendar ? '; next week\'s meetings are being imported' : '') +
         `. ${waiting === 0 ? 'Nothing is waiting in Notes.' : `${waiting} to-do${waiting === 1 ? '' : 's'} waiting in Notes to triage: get_review lists them; move_item, complete_item and delete_item place each; finish_review closes the review.`}`
       )
+    },
+  },
+  {
+    name: 'get_upcoming_deadlines',
+    description:
+      'List open to-dos with a due date in the next N days (default 30, including overdue) and items marked waiting-on with their follow-up date, across all pages and this week. Use it to spot approaching hard deadlines and blockers before they sneak up.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'number', description: 'How many days ahead to look (1–90). Leave out for 30.' },
+      },
+    },
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: ({ days }) => {
+      const n = typeof days === 'number' && Number.isFinite(days) ? Math.max(1, Math.min(90, Math.round(days))) : 30
+      const data = useStore.getState().data
+      const today = todayISO()
+      const due = upcomingDue(data, today, n)
+      const waiting = waitingItems(data, today)
+      const lines: string[] = []
+      if (!due.length) lines.push(`No open due dates in the next ${n} days.`)
+      else {
+        lines.push(`Upcoming deadlines (next ${n} days):`)
+        for (const item of due.slice(0, 20)) {
+          const g = item.block.goalId ? goalById(data, item.block.goalId) : undefined
+          const when =
+            item.daysLeft < 0
+              ? `${Math.abs(item.daysLeft)}d overdue`
+              : item.daysLeft === 0
+                ? 'due today'
+                : `in ${item.daysLeft}d`
+          const where = item.onWeek ? `on ${(item.loc as { day: DayKey }).day}` : 'not placed on week'
+          lines.push(`- ${plain(item.block.text)} · ${formatDue(item.block.due!)} (${when}, ${where}${g ? `, ${g.name}` : ''}) (id ${shortId(item.block.id)})`)
+        }
+      }
+      if (waiting.length) {
+        lines.push(`Waiting on (${waiting.length}):`)
+        for (const w of waiting.slice(0, 12)) {
+          const fu = w.block.followUp ? ` · follow up ${w.block.followUp}` : ''
+          lines.push(`- ${plain(w.block.text)} — waiting on ${w.block.waitingOn}${fu} (id ${shortId(w.block.id)})`)
+        }
+      }
+      return lines.join('\n')
+    },
+  },
+  {
+    name: 'set_item_waiting',
+    description:
+      'Mark an open to-do as waiting on someone or something (with an optional follow-up date), or clear its waiting state. Waiting items stay out of rollover nag counts and appear in the Waiting strip on Today.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        item: { type: 'string', description: 'The item text or short id.' },
+        where: { type: 'string', description: 'Day or page name, if needed to disambiguate.' },
+        goal: { type: 'string', description: 'Goal name, if the item belongs to a goal.' },
+        waitingOn: { type: 'string', description: 'Who or what it is waiting on (e.g. "Dr. Mensah"). Empty string clears waiting state.' },
+        followUp: { type: 'string', description: 'Optional ISO date (YYYY-MM-DD) to resurface and follow up.' },
+      },
+      required: ['item'],
+    },
+    execute: ({ item, where, goal, waitingOn, followUp }) => {
+      const found = findItem(str(item), str(where) || undefined, str(goal) || undefined)
+      if (found.block.type !== 'todo') throw new ToolError(`"${plain(found.block.text)}" is not a to-do; only open to-dos can be marked waiting.`)
+      if (found.block.done) throw new ToolError(`"${plain(found.block.text)}" is already done.`)
+      const who = str(waitingOn).trim()
+      const hasFollowUp = followUp !== undefined
+      const fu = str(followUp).trim()
+      const clearFollowUp = hasFollowUp && (fu === '' || fu.toLowerCase() === 'none')
+      if (hasFollowUp && !clearFollowUp && !isIsoDate(fu)) throw new ToolError(`"${fu}" is not a valid date. Use YYYY-MM-DD (or "none" to clear).`)
+      const { updateBlock } = useStore.getState()
+      if (!who) {
+        updateBlock(found.ref.loc, found.block.id, { waitingOn: undefined, followUp: undefined }, found.ref.parentId)
+        return `Cleared waiting state on "${plain(found.block.text)}".`
+      }
+      const nextFollowUp = clearFollowUp ? undefined : hasFollowUp ? fu : found.block.followUp
+      updateBlock(found.ref.loc, found.block.id, { waitingOn: who, followUp: nextFollowUp }, found.ref.parentId)
+      return `Marked "${plain(found.block.text)}" as waiting on ${who}${nextFollowUp ? ` (follow up ${nextFollowUp})` : ''}.`
     },
   },
 ]

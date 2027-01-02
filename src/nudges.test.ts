@@ -42,4 +42,63 @@ describe('nudgesDue', () => {
     expect(momentum(data, 'g', '2026-03-04').streak).toBe(2)
     expect(momentum(data, 'g', '2026-03-06')).toEqual({ streak: 0, quietDays: 3 })
   })
+
+  it('emits escalating deadline alerts at 14d, 7d, 3d, 1d and day-of, and respects push.deadlines', () => {
+    const data = planner()
+    data.lists.push({
+      id: 'g',
+      name: 'Goals',
+      kind: 'doc',
+      goals: true,
+      items: [
+        { id: 'g1', type: 'goal', text: 'Ship v2' },
+        step('transcript', false, { due: '2026-03-05', goalId: 'g1' }), // 3d away from 2026-03-02
+        step('far', false, { due: '2026-03-20', goalId: 'g1' }), // 18d away -> not yet
+        step('mid', false, { due: '2026-03-07', goalId: 'g1' }), // 5d away -> not checkpoint
+      ],
+    })
+    const due = nudgesDue(data, at(2, '09:00')).filter((n) => n.kind === 'deadlines')
+    expect(due).toHaveLength(1)
+    expect(due[0].key).toBe('deadline:transcript:3d')
+    expect(due[0].title).toContain('3 days left')
+    expect(due[0].url).toBe('/today')
+    expect(due[0].goalId).toBeUndefined()
+    // Held back before morning 08:00.
+    expect(nudgesDue(data, at(2, '07:30')).filter((n) => n.kind === 'deadlines')).toEqual([])
+
+    data.settings.push = { deadlines: false }
+    expect(nudgesDue(data, at(2, '09:00')).filter((n) => n.kind === 'deadlines')).toEqual([])
+  })
+
+  it('nudges multiple ranked goals, skips finished ones, and surfaces why + min after a rough day', () => {
+    const data = planner()
+    data.lists.push({
+      id: 'g',
+      name: 'Goals',
+      kind: 'doc',
+      goals: true,
+      items: [
+        { id: 'g1', type: 'goal', text: 'Portfolio', detail: 'Show real craft' },
+        { id: 'g2', type: 'goal', text: 'Run 10K', detail: 'Feel sharp' },
+      ],
+    })
+    data.settings.goalRank = ['g1', 'g2']
+    data.settings.goalTimes = { tue: '19:00' }
+    data.checkins = { '2026-03-02': { mood: 'rough' } }
+    data.week.days.tue = [
+      step('Write case study', false, { goalId: 'g1', min: '3 bullet headings' }),
+      step('5K easy run', false, { goalId: 'g2' }),
+    ]
+    const goalNudges = nudgesDue(data, at(3, '19:05')).filter((n) => n.kind === 'goals')
+    expect(goalNudges.map((n) => n.goalId)).toEqual(['g1', 'g2'])
+    expect(goalNudges[0].body).toContain('Show real craft')
+    expect(goalNudges[0].body).toContain('3 bullet headings')
+
+    // Once g2 is finished today and has no open step, it is skipped.
+    data.week.days.tue = [
+      step('Write case study', false, { goalId: 'g1', min: '3 bullet headings' }),
+      step('5K easy run', true, { goalId: 'g2' }),
+    ]
+    expect(nudgesDue(data, at(3, '19:05')).filter((n) => n.kind === 'goals').map((n) => n.goalId)).toEqual(['g1'])
+  })
 })

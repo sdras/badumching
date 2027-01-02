@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { dueOnPages, formatDue, isOverdue, parseDue, withDue } from './due'
+import { daysUntilDue, dueOnPages, formatDue, isOverdue, parseDue, upcomingDue, waitingItems, withDue } from './due'
+import { defaultData } from './store'
+import type { Block } from './types'
 
 describe('due', () => {
   it('reads a date, or a date with a time', () => {
@@ -48,5 +50,46 @@ describe('plannedFromDue', () => {
     expect(plannedFromDue(step, '2027-01-11', 'mon').at).toBeUndefined()
     expect(plannedFromDue({ ...step, at: '08:00' }, '2027-01-11', 'tue').at).toBe('08:00')
     expect(plannedFromDue({ ...step, due: '2027-01-12' }, '2027-01-11', 'tue').at).toBeUndefined()
+  })
+})
+
+describe('upcomingDue and waitingItems', () => {
+  it('collects overdue and upcoming items within window, deduplicated and soonest first', () => {
+    const data = defaultData()
+    data.week.start = '2027-01-04'
+    data.week.days.thu = [{ id: 'w1', type: 'todo', text: 'On week', due: '2027-01-07' } as Block]
+    data.lists.push({
+      id: 'g',
+      name: 'Goals',
+      kind: 'doc',
+      goals: true,
+      items: [
+        { id: 'late', type: 'todo', text: 'Late', due: '2027-01-03' } as Block,
+        { id: 'soon', type: 'todo', text: 'Soon', due: '2027-01-10' } as Block,
+        { id: 'far', type: 'todo', text: 'Far', due: '2027-03-01' } as Block,
+        { id: 'done', type: 'todo', text: 'Done', due: '2027-01-06', done: true } as Block,
+      ],
+    })
+    expect(daysUntilDue('2027-01-10', '2027-01-05')).toBe(5)
+    const items = upcomingDue(data, '2027-01-05', 30)
+    expect(items.map((x) => [x.block.id, x.daysLeft, x.onWeek])).toEqual([
+      ['late', -2, false],
+      ['w1', 2, true],
+      ['soon', 5, false],
+    ])
+  })
+
+  it('lists open waitingOn items sorted by earliest follow-up', () => {
+    const data = defaultData()
+    data.week.days.notes = [
+      { id: 'a', type: 'todo', text: 'No date', waitingOn: 'Alex' } as Block,
+      { id: 'b', type: 'todo', text: 'Soon follow', waitingOn: 'Dr. M', followUp: '2027-01-08' } as Block,
+      { id: 'c', type: 'todo', text: 'Done wait', waitingOn: 'Sam', done: true } as Block,
+    ]
+    const w = waitingItems(data, '2027-01-05')
+    expect(w.map((x) => [x.block.id, x.daysToFollowUp])).toEqual([
+      ['b', 3],
+      ['a', undefined],
+    ])
   })
 })

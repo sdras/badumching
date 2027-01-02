@@ -2,22 +2,31 @@ import type { AppData, Block } from './types'
 import { DAY_KEYS } from './types'
 import { goals, type Goal } from './goals'
 import { goalBoard, stepsByPhase } from './board'
-import { parseISODate, toISODate } from './week'
+import { dayDate, parseISODate, toISODate } from './week'
 
 /**
- * Every goal on one timeline: each goal's dated stages over twelve weeks, the hours its open
- * steps ask of each week against the weekly goal time, and the first stretch that asks too much.
+ * Every goal on one timeline: each goal's dated stages across 12 weeks, 6 months, or 12 months,
+ * the hours its open steps ask of each week against the weekly goal time, and the first stretch
+ * that asks too much.
  */
 
 export const WEEKS = 12
-/** Weeks shown before this one. */
+/** Weeks shown before this one (in 12w mode). */
 export const PAST_WEEKS = 3
 export const DEFAULT_GOAL_WEEK_HOURS = 7
 /** Minutes a step with no estimate counts for. */
 export const UNESTIMATED_MINUTES = 30
 
+export type RoadmapZoom = '12w' | '6m' | '12m'
+
+const ZOOM_CONFIG: Record<RoadmapZoom, { weeks: number; past: number }> = {
+  '12w': { weeks: WEEKS, past: PAST_WEEKS },
+  '6m': { weeks: 26, past: 2 },
+  '12m': { weeks: 52, past: 2 },
+}
+
 const DAY = 86_400_000
-const SPAN = WEEKS * 7
+const WEEK_COLS = ['mon', 'tue', 'wed', 'thu', 'fri', 'weekend'] as const
 
 export const addDays = (iso: string, n: number): string => {
   const d = parseISODate(iso)
@@ -58,14 +67,35 @@ export interface RoadStage {
   done: number
 }
 
+/** Short-term sprint (target within 45 days, including past-target) vs longer-term horizon. */
+export function goalHorizon(daysLeft?: number): 'short' | 'long' {
+  return daysLeft !== undefined && daysLeft <= 45 ? 'short' : 'long'
+}
+
+/** Days since a goal last had a completed step (0 when active today or never started yet). */
+function quietDaysFor(data: AppData, goalId: string, today: string): number {
+  let latest = ''
+  for (const w of [data.week, ...data.archive]) {
+    WEEK_COLS.forEach((day, i) => {
+      if ((w.days[day] ?? []).some((b) => b.done && b.goalId === goalId)) {
+        const iso = toISODate(dayDate(w.start, i))
+        if (iso <= today && iso > latest) latest = iso
+      }
+    })
+  }
+  return latest ? Math.max(0, daysFrom(latest, today)) : 0
+}
+
 export interface RoadRow {
   goal: Goal
   /** 1-based among running goals; undefined when paused. */
   rank?: number
   paused: boolean
   meta: string
+  horizon: 'short' | 'long'
+  quietDays: number
   stages: RoadStage[]
-  /** Where the target sits, 0–1, when it is inside the twelve weeks. */
+  /** Where the target sits, 0–1, when it is inside the window. */
   target?: number
   /** Minutes its open steps ask of this week. */
   thisWeek: number
@@ -110,6 +140,10 @@ export interface Clash {
 }
 
 export interface Roadmap {
+  /** Active zoom level. */
+  zoom: RoadmapZoom
+  /** Number of weeks covered by the window. */
+  weekCount: number
   /** The Monday of the first week shown. */
   from: string
   weeks: { start: string; label: string; current: boolean }[]
@@ -122,28 +156,37 @@ export interface Roadmap {
   clash?: Clash
 }
 
-export function roadmap(data: AppData, today: string): Roadmap {
+export function roadmap(data: AppData, today: string, zoom: RoadmapZoom = '12w'): Roadmap {
+  const { weeks: weekCount, past } = ZOOM_CONFIG[zoom]
+  const span = weekCount * 7
   const monday = data.week.start
-  const from = addDays(monday, -7 * PAST_WEEKS)
-  const frac = (iso: string) => Math.min(1, Math.max(0, daysFrom(from, iso) / SPAN))
+  const from = addDays(monday, -7 * past)
+  const frac = (iso: string) => Math.min(1, Math.max(0, daysFrom(from, iso) / span))
   const weekOf = (iso: string) => Math.floor(daysFrom(from, iso) / 7)
   const budget = Math.round((data.settings.goalWeekHours ?? DEFAULT_GOAL_WEEK_HOURS) * 60)
 
-  const weeks = Array.from({ length: WEEKS }, (_, i) => {
+  let lastMonth = -1
+  const weeks = Array.from({ length: weekCount }, (_, i) => {
     const start = addDays(from, i * 7)
     const d = parseISODate(start)
-    const label = i === 0 || d.getDate() <= 7 ? shortDate(start) : String(d.getDate())
-    return { start, label, current: i === PAST_WEEKS }
+    let label = ''
+    if (zoom === '12w') {
+      label = i === 0 || d.getDate() <= 7 ? shortDate(start) : String(d.getDate())
+    } else if (d.getMonth() !== lastMonth) {
+      label = zoom === '12m' && d.getMonth() === 0 && i > 0 ? `${MONTHS[0]} '${String(d.getFullYear()).slice(2)}` : MONTHS[d.getMonth()]
+      lastMonth = d.getMonth()
+    }
+    return { start, label, current: i === past }
   })
 
   const steps = stepsByPhase(data)
-  const minutes = Array.from({ length: WEEKS }, () => 0)
-  const parts: Map<string, Part>[] = Array.from({ length: WEEKS }, () => new Map())
+  const minutes = Array.from({ length: weekCount }, () => 0)
+  const parts: Map<string, Part>[] = Array.from({ length: weekCount }, () => new Map())
 
   // Past weeks: what was done toward any goal.
   for (const w of data.archive) {
     const i = weekOf(w.start)
-    if (i < 0 || i >= PAST_WEEKS) continue
+    if (i < 0 || i >= past) continue
     const walk = (bs: Block[] | undefined) => {
       for (const b of bs ?? []) {
         if (b.type === 'todo' && b.done && (b.phaseId || b.goalId)) minutes[i] += stepMinutes(b)
@@ -166,18 +209,18 @@ export function roadmap(data: AppData, today: string): Roadmap {
       if (!s || !e) continue
       if (!p.parent) {
         const left = frac(s)
-        const right = Math.min(1, Math.max(0, (daysFrom(from, e) + 1) / SPAN))
+        const right = Math.min(1, Math.max(0, (daysFrom(from, e) + 1) / span))
         if (right > left) stages.push({ id: p.id, name: p.name, left, width: right - left, done: p.total ? p.done / p.total : p.complete ? 1 : 0 })
       }
       // Load: a leaf's open steps, spread evenly from this week (or its start) to its end.
       if (paused || p.subs.length || p.complete) continue
       const open = (steps.get(p.id) ?? []).filter((b) => !b.done).reduce((n, b) => n + stepMinutes(b), 0)
       if (!open) continue
-      const a = Math.max(PAST_WEEKS, weekOf(s))
-      const z = Math.max(PAST_WEEKS, weekOf(e))
+      const a = Math.max(past, weekOf(s))
+      const z = Math.max(past, weekOf(e))
       const each = open / (z - a + 1)
-      if (a === PAST_WEEKS) thisWeek += each
-      for (let i = a; i <= Math.min(z, WEEKS - 1); i++) {
+      if (a === past) thisWeek += each
+      for (let i = a; i <= Math.min(z, weekCount - 1); i++) {
         minutes[i] += each
         const prior = parts[i].get(p.id)
         parts[i].set(p.id, { goal, rank: rank ?? Infinity, phaseId: p.id, stage: p.name, start: p.start, minutes: (prior?.minutes ?? 0) + each })
@@ -186,15 +229,27 @@ export function roadmap(data: AppData, today: string): Roadmap {
     const pct = Math.round((board?.progress ?? 0) * 100)
     const target = goal.block.target
     const meta = paused ? 'Paused' : !stages.length ? 'No dated stages' : target ? `${pct}% · ${shortDate(target)}` : `${pct}%`
-    const inside = target && daysFrom(from, target) >= 0 && daysFrom(from, target) <= SPAN
+    const inside = target && daysFrom(from, target) >= 0 && daysFrom(from, target) <= span
     const cur = board?.phases.find((p) => p.id === board.current)
     const top = cur?.parent ?? cur?.id
     const now = paused ? 'Paused' : cur ? `${cur.name} · ${cur.total ? Math.round((cur.done / cur.total) * 100) : 0}% done` : 'No stages yet'
-    return { goal, rank, paused, meta, stages, target: inside ? frac(target) : undefined, thisWeek: Math.round(thisWeek), now, current: top }
+    return {
+      goal,
+      rank,
+      paused,
+      meta,
+      horizon: goalHorizon(board?.daysLeft),
+      quietDays: paused ? 0 : quietDaysFor(data, goal.id, today),
+      stages,
+      target: inside ? frac(target) : undefined,
+      thisWeek: Math.round(thisWeek),
+      now,
+      current: top,
+    }
   })
 
-  const load = minutes.map((m, i) => ({ start: weeks[i].start, minutes: Math.round(m), past: i < PAST_WEEKS, over: i >= PAST_WEEKS && Math.round(m) > budget }))
-  return { from, weeks, today: Math.min(1, Math.max(0, (daysFrom(from, today) + 0.5) / SPAN)), rows, load, budget, clash: findClash(load, parts, budget) }
+  const load = minutes.map((m, i) => ({ start: weeks[i].start, minutes: Math.round(m), past: i < past, over: i >= past && Math.round(m) > budget }))
+  return { zoom, weekCount, from, weeks, today: Math.min(1, Math.max(0, (daysFrom(from, today) + 0.5) / span)), rows, load, budget, clash: findClash(load, parts, budget) }
 }
 
 const hoursText = (m: number) => `${Math.round((m / 60) * 2) / 2}h`
@@ -264,7 +319,7 @@ export function pushedStages(goal: Goal, phaseId: string, weeks: number): { id: 
 /** "Jan – Mar 2027", or "Nov 2026 – Feb 2027" across a new year: the months the roadmap shows. */
 export function windowLabel(r: Roadmap): string {
   const a = parseISODate(r.from)
-  const b = parseISODate(addDays(r.from, SPAN - 1))
+  const b = parseISODate(addDays(r.from, r.weekCount * 7 - 1))
   const m = (d: Date) => MONTHS[d.getMonth()]
   return a.getFullYear() === b.getFullYear() ? `${m(a)} – ${m(b)} ${b.getFullYear()}` : `${m(a)} ${a.getFullYear()} – ${m(b)} ${b.getFullYear()}`
 }

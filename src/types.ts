@@ -76,6 +76,10 @@ export interface Block {
   at?: string
   /** To-dos: a fixed date it happens or is due by (an exam, a submission), local ISO. Optional. */
   due?: string
+  /** To-dos: who or what this item is waiting on; keeps blocked items out of rollover nag counts. */
+  waitingOn?: string
+  /** To-dos: local ISO date to follow up on a waiting item. Optional. */
+  followUp?: string
   /** Rewards and goals: one line on why it matters. Plain text, never HTML. */
   detail?: string
   /** Prep to-dos: the meeting (its eventId) this one prepares for, so it is never added twice. */
@@ -250,7 +254,7 @@ export const GOAL_MARKERS: { id: GoalMarker; label: string }[] = [
 export const goalMarkerOf = (value: string | undefined): GoalMarker =>
   GOAL_MARKERS.some((m) => m.id === value) ? (value as GoalMarker) : 'tag'
 
-export type PushKind = 'items' | 'goals' | 'wins' | 'checkin'
+export type PushKind = 'items' | 'goals' | 'deadlines' | 'wins' | 'checkin'
 
 export interface Settings {
   /** A preset id from ACCENTS, or a custom #rrggbb from the color picker. */
@@ -311,14 +315,20 @@ export interface Folder {
 /** The days a routine can land on: the five weekdays, and the weekend as one. */
 export type RoutineDay = Exclude<DayKey, 'notes'>
 
-/** A to-do that comes back on a schedule. Each day gets its own instance. */
+/** A to-do that comes back on a schedule. Each matching day gets its own instance. */
 export interface Routine {
   id: string
   text: string
-  /** Monday to Friday, or the days listed in `days`. */
-  repeat: 'weekdays' | 'custom'
-  /** Which days, when `repeat` is 'custom'; in week order. */
+  /** Weekly (weekdays / custom), or calendar recurrences (biweekly / monthly / yearly). */
+  repeat: 'weekdays' | 'custom' | 'biweekly' | 'monthly' | 'yearly'
+  /** Which days, when `repeat` is 'custom' or 'biweekly'; in week order. */
   days?: RoutineDay[]
+  /** ISO Monday anchor for `biweekly` routines; absent → anchored to 2026-01-05. */
+  intervalStart?: string
+  /** Day of month (1–31) for `monthly` routines; clamps to month end. */
+  dayOfMonth?: number
+  /** Month and day (`MM-DD`) for `yearly` routines. */
+  monthDay?: string
   /** Every instance takes this long; absent → no estimate. */
   minutes?: number
   /** Every instance serves this goal. */
